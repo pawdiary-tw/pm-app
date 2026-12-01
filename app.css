@@ -378,3 +378,31 @@ details.sec[open] > summary .sec-h::after{transform:rotate(90deg)}
 .ft-box[open] > summary #ftHead::before{transform:rotate(90deg)}
 .ft-box:not([open]) #ftAll{display:none}
 .ft-body{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+
+/* ---------- 收款 ---------- */
+.pay-row{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--line);min-width:0}
+.pay-row:first-child{border-top:0}
+.pay-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pay-title{border:0;background:none;padding:0;text-align:left;font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.pay-title:hover{color:var(--accent);text-decoration:underline}
+.pay-amt{font-family:var(--mono);font-size:.9rem;white-space:nowrap}
+.pay-row.paid .pay-amt{color:var(--ok)}
+.pay-st{width:auto!important;flex:none;font-size:.8rem;padding:4px 8px!important;font-weight:700}
+.pay-st.st-billed{color:var(--warn)}.pay-st.st-paid{color:var(--ok)}.pay-st.st-todo{color:var(--muted)}
+.late-txt{color:var(--late)}
+@media (max-width:600px){.pay-row{flex-wrap:wrap}.pay-main{flex-basis:100%}.pay-amt{margin-right:auto}}
+.pay-add{display:grid;grid-template-columns:1.4fr 1fr 110px auto;gap:6px;margin-top:6px}
+@media (max-width:600px){.pay-add{grid-template-columns:1fr 1fr}.pay-add button{grid-column:1/-1}}
+.pay-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:700px){.pay-sum{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pay-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pay-card span{font-size:.8rem;color:var(--muted)}
+.pay-card b{font-family:var(--mono);font-size:1.15rem;font-variant-numeric:tabular-nums}
+.pay-card small{font-size:.76rem;color:var(--muted)}
+.pay-card.warn b{color:var(--warn)}.pay-card.ok b{color:var(--ok)}
+.filters select{width:auto;padding:4px 8px;font-size:.84rem}
+.contract-pay > summary{list-style:none;cursor:pointer}
+.contract-pay > summary::-webkit-details-marker{display:none}
+.contract-pay > summary span::before{content:"▸ ";display:inline-block;color:var(--muted);transition:transform .15s}
+.contract-pay[open] > summary span::before{transform:rotate(90deg)}
+.pay-card small b{font-size:inherit;font-family:inherit;color:var(--late)}

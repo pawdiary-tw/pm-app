@@ -37,7 +37,7 @@ function projKey(p) {
   return p.dueDate || p.launchDate || null;
 }
 
-function morningMessage(tasks, projects) {
+function morningMessage(tasks, projects, pays, payDays) {
   const open = tasks.filter(t => !t.done);
   const late = [...open.filter(t => t.due && t.due < T).map(t => ({ d: t.due, n: t.title })),
     ...projects.map(p => ({ d: projKey(p), n: p.name })).filter(x => x.d && x.d < T)].sort((a, b) => a.d.localeCompare(b.d));
@@ -55,6 +55,8 @@ function morningMessage(tasks, projects) {
   else lines.push(`今天到期 ${due.length} 項、逾期 ${late.length} 項`);
   const urgent = late[0] ? `${late[0].n}（已逾期）` : (due.sort((a, b) => ({ high: 0, mid: 1, low: 2 }[a.pri] ?? 1) - ({ high: 0, mid: 1, low: 2 }[b.pri] ?? 1))[0] || {}).n;
   if (urgent) lines.push(`最急：${urgent}`);
+  const latePay = (pays || []).filter(x => x.status === 'billed' && x.billedDate && (new Date(T) - new Date(x.billedDate)) / 864e5 >= payDays);
+  if (latePay.length) lines.push(`💰 ${latePay.length} 筆請款超過 ${payDays} 天還沒入帳`);
   if (tomorrow.length) lines.push(`明天：${tomorrow.slice(0, 3).join('、')}${tomorrow.length > 3 ? ` 等 ${tomorrow.length} 項` : ''}`);
   return { title: '☀️ 今日任務', body: lines.join('\n'), link: SITE + '#today' };
 }
@@ -81,7 +83,9 @@ for (const user of users) {
   OPS_ID = ((pls.find(p => p.id === 'ops') || pls.find(p => p.name === '操盤')) || {}).id || 'ops';
   const tasks = (await user.collection('tasks').get()).docs.map(d => d.data());
   const projects = (await user.collection('projects').get()).docs.map(d => d.data());
-  const msg = KIND === 'weekly' ? weeklyMessage(tasks, projects) : morningMessage(tasks, projects);
+  const pays = (await user.collection('payments').get()).docs.map(d => d.data());
+  const payDays = Number(metaState.settings && metaState.settings.payDays) || 30;
+  const msg = KIND === 'weekly' ? weeklyMessage(tasks, projects) : morningMessage(tasks, projects, pays, payDays);
 
   const tokens = pushDocs.map(d => d.data().token);
   const res = await admin.messaging().sendEachForMulticast({

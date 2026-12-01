@@ -86,7 +86,7 @@ function withCols(list) {
 }
 
 function emptyData() {
-  return { version: 1, meta: { addedEdit: true, addedShoot: true, addedCols: true, addedNames: true, editDoing: true, opsV1: true }, settings: { platforms: defaultPlatforms(), ips: ['自己'] }, ipProfiles: {}, projects: {}, tasks: {}, topics: {} };
+  return { version: 1, meta: { addedEdit: true, addedShoot: true, addedCols: true, addedNames: true, editDoing: true, opsV1: true }, settings: { platforms: defaultPlatforms(), ips: ['自己'] }, ipProfiles: {}, projects: {}, tasks: {}, topics: {}, payments: {} };
 }
 
 /* IP 需求的預設欄位（新增 IP 時自動帶入，之後每個 IP 可以各自增減） */
@@ -115,6 +115,7 @@ const Store = {
     this.data.projects = this.data.projects || {};
     this.data.tasks = this.data.tasks || {};
     this.data.topics = this.data.topics || {};
+    this.data.payments = this.data.payments || {};
     this.data.meta = this.data.meta || {};
     if (!this.data.meta.addedEdit) {
       if (!this.data.settings.platforms.some(p => p.id === 'edit' || p.name === '剪輯')) this.data.settings.platforms.push(defaultPlatforms().find(p => p.id === 'edit'));
@@ -206,6 +207,7 @@ function currentDocs() {
   const d = Store.data, m = {};
   Object.values(d.tasks).forEach(t => { m['tasks/' + t.id] = t; });
   Object.values(d.topics || {}).forEach(t => { m['topics/' + t.id] = t; });
+  Object.values(d.payments || {}).forEach(t => { m['payments/' + t.id] = t; });
   Object.values(d.projects).forEach(p => { m['projects/' + p.id] = p; });
   m['meta/state'] = { version: d.version || 1, settings: d.settings, ipProfiles: d.ipProfiles || {}, meta: d.meta || {} };
   return m;
@@ -272,8 +274,8 @@ async function startSync(user) {
       toast('已開啟同步，這台裝置的資料已上傳到雲端');
     } else {
       // 雲端已有資料：以雲端為準
-      const [ts, ps, tp] = await Promise.all([ref.collection('tasks').get(), ref.collection('projects').get(), ref.collection('topics').get()]);
-      applyMeta(metaDoc); applyCollection('tasks', ts); applyCollection('projects', ps); applyCollection('topics', tp);
+      const [ts, ps, tp, pm] = await Promise.all([ref.collection('tasks').get(), ref.collection('projects').get(), ref.collection('topics').get(), ref.collection('payments').get()]);
+      applyMeta(metaDoc); applyCollection('tasks', ts); applyCollection('projects', ps); applyCollection('topics', tp); applyCollection('payments', pm);
       Store.migrate(); Store.persistLocal();
       Sync.ready = true; render(); pushDiff();
     }
@@ -294,6 +296,7 @@ function listenRemote() {
   Sync.unsubs.push(ref.collection('tasks').onSnapshot(handle(s => applyCollection('tasks', s)), onErr));
   Sync.unsubs.push(ref.collection('projects').onSnapshot(handle(s => applyCollection('projects', s)), onErr));
   Sync.unsubs.push(ref.collection('topics').onSnapshot(handle(s => applyCollection('topics', s)), onErr));
+  Sync.unsubs.push(ref.collection('payments').onSnapshot(handle(s => applyCollection('payments', s)), onErr));
   Sync.unsubs.push(ref.collection('meta').doc('state').onSnapshot(handle(d => { if (d.exists) applyMeta(d); }), onErr));
 }
 function stopSync() { Sync.unsubs.forEach(u => u()); Sync.unsubs = []; Sync.ready = false; Sync.user = null; Sync.synced = {}; clearTimeout(Sync.timer); Sync.timer = null; }
@@ -447,6 +450,106 @@ function projRow(p, T, label) {
   </div>`;
 }
 
+/* ================= 收款 ================= */
+const PAY_ST = [
+  { id: 'todo', name: '未請款', cls: 'idle' },
+  { id: 'billed', name: '已請款・待入帳', cls: 'warn' },
+  { id: 'paid', name: '已入帳', cls: 'ok' },
+];
+const payStName = id => (PAY_ST.find(x => x.id === id) || {}).name || id;
+const money = n => 'NT$ ' + (Math.round(Number(n) || 0)).toLocaleString('zh-TW');
+const allPays = () => Object.values(DB().payments || {});
+const payDays = () => Number(DB().settings.payDays) || 30;
+// 請款超過 N 天還沒入帳
+const payLate = (x, T) => x.status === 'billed' && x.billedDate && diffDays(T, x.billedDate) >= payDays();
+const payerList = () => [...new Set(allPays().map(x => (x.payer || '').trim()).filter(Boolean))].sort();
+const payTarget = x => { const p = x.projectId && DB().projects[x.projectId]; if (p) return p.name; return x.ip ? `${x.ip}（合約）` : ''; };
+function setPayStatus(x, st) {
+  x.status = st;
+  if (st === 'billed' && !x.billedDate) x.billedDate = today();
+  if (st === 'paid') { if (!x.paidDate) x.paidDate = today(); if (!x.billedDate) x.billedDate = x.paidDate; }
+  if (st === 'todo') { x.billedDate = null; x.paidDate = null; }
+  if (st === 'billed') x.paidDate = null;
+  x.updatedAt = Date.now();
+}
+function payBadge(list) {
+  if (!list.length) return null;
+  const sum = st => list.filter(x => x.status === st).reduce((a, x) => a + (Number(x.amount) || 0), 0);
+  if (list.every(x => x.status === 'paid')) return { cls: 'ok', text: `💰 已入帳 ${money(sum('paid'))}` };
+  const T = today();
+  if (list.some(x => payLate(x, T))) return { cls: 'late', text: `💰 待入帳 ${money(sum('billed'))}` };
+  if (list.some(x => x.status === 'billed')) return { cls: 'warn', text: `💰 待入帳 ${money(sum('billed'))}` };
+  return { cls: 'idle', text: `💰 未請款 ${money(sum('todo'))}` };
+}
+/* 一列收款（用在專案、合約、收款總覽） */
+function payRow(x, opts = {}) {
+  const T = today();
+  const dates = [];
+  if (x.billedDate) dates.push(`請款 ${md(x.billedDate)}`);
+  if (x.paidDate) dates.push(`入帳 ${md(x.paidDate)}`);
+  const late = payLate(x, T);
+  return `<div class="pay-row ${x.status}" data-pid="${x.id}">
+    <div class="pay-main"><button class="pay-title" type="button" data-act="editPay" data-id="${x.id}">${esc(x.title || '（未命名）')}</button>
+      <span class="hint">${[x.payer ? '付款方：' + esc(x.payer) : '', opts.showTarget && payTarget(x) && payTarget(x) !== x.title ? esc(payTarget(x)) : '', dates.join('・')].filter(Boolean).join('｜')}${late ? `　<b class="late-txt">請款已 ${diffDays(T, x.billedDate)} 天</b>` : ''}</span></div>
+    <b class="pay-amt">${money(x.amount)}</b>
+    <select class="pay-st st-${x.status}" data-pay="status" data-id="${x.id}" aria-label="收款狀態">${PAY_ST.map(st => `<option value="${st.id}" ${st.id === x.status ? 'selected' : ''}>${st.name}</option>`).join('')}</select>
+  </div>`;
+}
+/* 快速新增一筆（專案或合約） */
+function payAddForm(id, preset) {
+  return `<form class="pay-add" data-payadd="${id}" data-preset="${esc(JSON.stringify(preset))}" autocomplete="off">
+    <input type="text" name="ptitle" placeholder="項目，例如：簽約款 50%" value="${esc(preset.title || '')}" aria-label="收款項目">
+    <input type="text" name="ppayer" list="payerList" placeholder="付款方" value="${esc(preset.payer || '')}" aria-label="付款方">
+    <input type="number" name="pamount" min="0" step="1" placeholder="金額" aria-label="金額">
+    <button class="btn small" type="submit">＋ 新增收款</button></form>
+    <datalist id="payerList">${payerList().map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist>`;
+}
+function openPay(id, preset = {}) {
+  const isNew = !id;
+  const x = isNew ? Object.assign({ id: uid(), title: '', payer: '', amount: '', status: 'todo', billedDate: null, paidDate: null, ip: '', projectId: null, note: '', createdAt: Date.now() }, preset) : { ...DB().payments[id] };
+  const projOpts = `<option value="">（不連到專案）</option>` + allProjects().filter(p => p.status !== 'done' || p.id === x.projectId).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }))
+    .map(p => `<option value="${p.id}" ${p.id === x.projectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  openModal(`<div class="modal-h"><h2>${isNew ? '新增收款' : '收款內容'}</h2><button class="icon-btn" data-act="closeModal" aria-label="關閉">✕</button></div>
+    <div class="modal-b">
+      <label class="f"><span>項目</span><input type="text" id="yTitle" value="${esc(x.title)}" placeholder="例如：打漾 合約簽約款 50%"></label>
+      <div class="f-row">
+        <label class="f"><span>付款方</span><input type="text" id="yPayer" list="payerList2" value="${esc(x.payer)}" placeholder="客戶或公司名稱"><datalist id="payerList2">${payerList().map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist></label>
+        <label class="f"><span>金額（NT$）</span><input type="number" id="yAmount" min="0" step="1" value="${esc(x.amount)}"></label>
+      </div>
+      <div class="f"><span style="font-size:.82rem;font-weight:500;color:var(--muted)">狀態</span>
+        <div class="seg" id="ySt">${PAY_ST.map(st => `<button type="button" data-val="${st.id}" aria-pressed="${x.status === st.id}">${st.name}</button>`).join('')}</div></div>
+      <div class="f-row">
+        <label class="f"><span>請款日</span><input type="date" id="yBilled" value="${x.billedDate || ''}"></label>
+        <label class="f"><span>入帳日</span><input type="date" id="yPaid" value="${x.paidDate || ''}"></label>
+      </div>
+      <div class="f-row">
+        <label class="f"><span>IP（合約收款用）</span><input type="text" id="yIp" list="ipList3" value="${esc(x.ip || '')}" placeholder="選填"><datalist id="ipList3">${DB().settings.ips.map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist></label>
+        <label class="f"><span>連到專案</span><select id="yProj">${projOpts}</select></label>
+      </div>
+      <label class="f"><span>備註</span><textarea id="yNote" rows="2" placeholder="例如：發票號碼、匯款帳號末五碼">${esc(x.note || '')}</textarea></label>
+    </div>
+    <div class="modal-f">${isNew ? '' : '<button class="btn danger" id="yDel">刪除</button>'}<div class="r"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="ySave">儲存</button></div></div>`);
+  $$('#ySt button').forEach(b => b.onclick = () => {
+    $$('#ySt button').forEach(y => y.setAttribute('aria-pressed', y === b));
+    if (b.dataset.val !== 'todo' && !$('#yBilled').value) $('#yBilled').value = today();
+    if (b.dataset.val === 'paid' && !$('#yPaid').value) $('#yPaid').value = today();
+  });
+  $('#yTitle').focus();
+  const del = $('#yDel');
+  if (del) del.onclick = () => { if (!arm(del, '確定刪除？')) return; closeModal(); Store.remove('payments', x.id); toast('已刪除收款'); };
+  $('#ySave').onclick = () => {
+    const title = $('#yTitle').value.trim(); if (!title) { $('#yTitle').focus(); toast('請輸入項目'); return; }
+    x.title = title; x.payer = $('#yPayer').value.trim(); x.amount = Math.max(0, Number($('#yAmount').value) || 0);
+    x.status = ($('#ySt [aria-pressed="true"]') || {}).dataset?.val || 'todo';
+    x.billedDate = $('#yBilled').value || null; x.paidDate = $('#yPaid').value || null;
+    if (x.status === 'todo') { x.billedDate = null; x.paidDate = null; }
+    if (x.status === 'billed') x.paidDate = null;
+    x.ip = $('#yIp').value.trim(); x.projectId = $('#yProj').value || null; x.note = $('#yNote').value;
+    if (x.projectId && !x.ip) { const p = DB().projects[x.projectId]; if (p && p.ip) x.ip = p.ip; }
+    closeModal(); Store.upsert('payments', x); toast(isNew ? '已新增收款' : '已儲存');
+  };
+}
+
 /* ================= 今日任務 ================= */
 function viewToday() {
   const T = today();
@@ -461,6 +564,7 @@ function viewToday() {
   const weekT = sortTasks(open.filter(t => t.due && t.due > T && t.due <= weekEnd && !t.starredAt));
   const backlog = open.filter(t => !t.due && !t.starredAt).sort((a, b) => priRank[a.priority] - priRank[b.priority]);
   const doneToday = tasks.filter(t => t.done && isoDate(t.completedAt) === T);
+  const latePays = allPays().filter(x => payLate(x, T)).sort((a, b) => a.billedDate.localeCompare(b.billedDate));
 
   const pk = projects.map(p => ({ p, k: projKey(p) })).filter(x => x.k);
   const lateP = pk.filter(x => x.k.date < T).sort((a, b) => a.k.date.localeCompare(b.k.date));
@@ -500,6 +604,8 @@ function viewToday() {
     ${sec('', parseD(T).getDay() === 0 ? '下週' : '本週稍後', weekRows, '本週沒有其他到期項目')}
     <details class="sec" ${backlog.length && backlog.length <= 3 ? '' : ''}><summary><div class="sec-h">📥 待排程（沒有日期）<span class="n">${backlog.length}</span></div></summary>
       <div class="list" style="margin-top:6px">${backlog.length ? backlog.map(t => taskRow(t, T, { quickDue: true })).join('') : '<div class="empty">沒有待排程的任務</div>'}</div></details>
+    ${latePays.length ? `<section class="sec late"><div class="sec-h">💰 請款超過 ${payDays()} 天還沒入帳<span class="n">${latePays.length}</span></div>
+      <div class="list">${latePays.map(x => payRow(x, { showTarget: true })).join('')}</div></section>` : ''}
     ${doneToday.length ? `<details class="sec"><summary><div class="sec-h">✅ 今天完成<span class="n">${doneToday.length}</span></div></summary>
       <div class="list" style="margin-top:6px">${doneToday.map(t => taskRow(t, T)).join('')}</div></details>` : ''}
   </div>`;
@@ -611,6 +717,7 @@ function cardHTML(p, T) {
   const foot = [badgeHTML(projBadge(p, T))];
   if (p.ip) foot.push(`<span class="badge info">IP ${esc(p.ip)}</span>`);
   if (p.batch) foot.push(`<span class="badge idle">🎬 ${esc(p.batch)}</span>`);
+  { const pb = payBadge(allPays().filter(x => x.projectId === p.id)); if (pb) foot.push(`<span class="badge ${pb.cls}">${esc(pb.text)}</span>`); }
   if (p.footage && p.footage.length) { const d = p.footage.filter(x => x.done).length; foot.push(`<span class="badge ${d === p.footage.length ? 'ok' : 'warn'}">🎞 毛片 ${d}/${p.footage.length}</span>`); }
   if (p.editor) foot.push(`<span class="badge idle">✂️ ${esc(p.editor)}</span>`);
   if (p.revisions.length) foot.push(`<span class="badge late">退件 ${p.revisions.length}</span>`);
@@ -950,6 +1057,10 @@ function genMonthly(ym) {
     });
     L.push('');
   }
+  { const pays = allPays();
+    const pm = pays.filter(x => x.status === 'paid' && inRange(x.paidDate, ms, me));
+    const pb = pays.filter(x => x.status === 'billed');
+    if (pm.length || pb.length) { const s2 = l => l.reduce((a, x) => a + (Number(x.amount) || 0), 0); L.push(`💰 收款：本月入帳 ${money(s2(pm))}（${pm.length} 筆）｜待入帳 ${money(s2(pb))}（${pb.length} 筆）`, ''); } }
   if (doneP.length) { L.push('🏁 本月完成的專案'); doneP.forEach(p => L.push(`・${tagP(p)}${p.name}`)); L.push(''); }
 
   const nm = addMonths(ym, 1), nms = `${nm}-01`, nme = lastDayOfMonth(nm);
@@ -959,17 +1070,63 @@ function genMonthly(ym) {
   return L.join('\n');
 }
 
+function viewPays() {
+  const T = today();
+  if (!UI.repMonth) UI.repMonth = T.slice(0, 7);
+  const ms = `${UI.repMonth}-01`, me = lastDayOfMonth(UI.repMonth);
+  const all = allPays();
+  const sum = list => list.reduce((a, x) => a + (Number(x.amount) || 0), 0);
+  const billed = all.filter(x => x.status === 'billed'), todo = all.filter(x => x.status === 'todo');
+  const paidM = all.filter(x => x.status === 'paid' && inRange(x.paidDate, ms, me));
+  const paidY = all.filter(x => x.status === 'paid' && (x.paidDate || '').slice(0, 4) === UI.repMonth.slice(0, 4));
+  const late = all.filter(x => payLate(x, T));
+  if (!UI.payFilter) UI.payFilter = 'open';
+  const ips = [...new Set(all.map(x => x.ip).filter(Boolean))].sort();
+  const payers = payerList();
+  let list = all;
+  if (UI.payFilter === 'open') list = list.filter(x => x.status !== 'paid');
+  else if (UI.payFilter === 'paidM') list = paidM;
+  else if (UI.payFilter !== 'all') list = list.filter(x => x.status === UI.payFilter);
+  if (UI.payIp && UI.payIp !== 'all') list = list.filter(x => x.ip === UI.payIp);
+  if (UI.payPayer && UI.payPayer !== 'all') list = list.filter(x => x.payer === UI.payPayer);
+  const rank = { billed: 0, todo: 1, paid: 2 };
+  list = list.slice().sort((a, b) => (payLate(b, T) - payLate(a, T)) || rank[a.status] - rank[b.status] || (a.billedDate || a.paidDate || '9').localeCompare(b.billedDate || b.paidDate || '9') || (a.createdAt || 0) - (b.createdAt || 0));
+  const chip = (val, label) => `<button class="chip" data-act="payFilter" data-val="${val}" aria-pressed="${UI.payFilter === val}">${label}</button>`;
+  const [y, m] = UI.repMonth.split('-').map(Number);
+  return `<div class="page">
+    <header class="page-h"><h1>回報</h1>
+      <div class="tabs" role="tablist"><button role="tab" aria-selected="false" data-act="repTab" data-val="week">週報</button><button role="tab" aria-selected="false" data-act="repTab" data-val="month">月總結</button><button role="tab" aria-selected="true" data-act="repTab" data-val="pay">收款</button></div></header>
+    <div class="pay-sum">
+      <div class="pay-card warn"><span>待入帳（已請款）</span><b>${money(sum(billed))}</b><small>${billed.length} 筆${late.length ? `，<b class="late-txt">${late.length} 筆超過 ${payDays()} 天</b>` : ''}</small></div>
+      <div class="pay-card"><span>還沒請款</span><b>${money(sum(todo))}</b><small>${todo.length} 筆</small></div>
+      <div class="pay-card ok"><span>${m} 月已入帳</span><b>${money(sum(paidM))}</b><small>${paidM.length} 筆</small></div>
+      <div class="pay-card"><span>${y} 年已入帳</span><b>${money(sum(paidY))}</b><small>${paidY.length} 筆</small></div>
+    </div>
+    <div class="period"><button class="btn small" data-act="repMove" data-val="-1" aria-label="上個月">‹</button><strong>${y} 年 ${m} 月</strong><button class="btn small" data-act="repMove" data-val="1" aria-label="下個月">›</button>
+      <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-act="payCopy">複製待入帳清單</button><button class="btn small primary" data-act="newPay">＋ 新增收款</button></span></div>
+    <div class="filters">
+      <div class="chips">${chip('open', '未完成')}${chip('billed', '待入帳')}${chip('todo', '未請款')}${chip('paidM', `${m} 月已入帳`)}${chip('all', '全部')}</div>
+      ${ips.length || payers.length ? `<div class="chips sub">
+        ${ips.length ? `<select id="payIp" aria-label="依 IP 篩選"><option value="all">全部 IP</option>${ips.map(n => `<option ${UI.payIp === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}
+        ${payers.length ? `<select id="payPayer" aria-label="依付款方篩選"><option value="all">全部付款方</option>${payers.map(n => `<option ${UI.payPayer === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>` : ''}</div>` : ''}
+    </div>
+    <div class="list">${list.length ? list.map(x => payRow(x, { showTarget: true })).join('') : `<div class="empty">${all.length ? '這個條件下沒有收款紀錄' : '還沒有收款紀錄。可以在專案卡片、IP 選題池的「合約收款」，或右上角「新增收款」建立。'}</div>`}</div>
+    ${list.length ? `<p class="hint" style="text-align:right">共 ${list.length} 筆，合計 ${money(sum(list))}</p>` : ''}
+    <p class="hint">請款超過 ${payDays()} 天還沒入帳，會出現在今日任務和早上的通知裡。天數可以在「設定」調整。</p>
+  </div>`;
+}
 function viewReport() {
   const T = today();
   if (!UI.repWeek) UI.repWeek = weekStart(T);
   if (!UI.repMonth) UI.repMonth = T.slice(0, 7);
+  if (UI.repTab === 'pay') return viewPays();
   const isWeek = UI.repTab === 'week';
   const label = isWeek ? `${md(UI.repWeek)}（一）– ${md(addDays(UI.repWeek, 6))}（日）${UI.repWeek === weekStart(T) ? '　本週' : ''}`
     : `${UI.repMonth.replace('-', ' 年 ')} 月${UI.repMonth === T.slice(0, 7) ? '　本月' : ''}`;
   const text = isWeek ? genWeekly(UI.repWeek) : genMonthly(UI.repMonth);
   return `<div class="page">
     <header class="page-h"><h1>回報</h1>
-      <div class="tabs" role="tablist"><button role="tab" aria-selected="${isWeek}" data-act="repTab" data-val="week">週報</button><button role="tab" aria-selected="${!isWeek}" data-act="repTab" data-val="month">月總結</button></div></header>
+      <div class="tabs" role="tablist"><button role="tab" aria-selected="${isWeek}" data-act="repTab" data-val="week">週報</button><button role="tab" aria-selected="${!isWeek}" data-act="repTab" data-val="month">月總結</button><button role="tab" aria-selected="false" data-act="repTab" data-val="pay">收款</button></div></header>
     <div class="period"><button class="btn small" data-act="repMove" data-val="-1" aria-label="上一期">‹</button><strong>${label}</strong><button class="btn small" data-act="repMove" data-val="1" aria-label="下一期">›</button></div>
     <textarea id="reportText" class="report" spellcheck="false" aria-label="回報內容">${esc(text)}</textarea>
     <div class="actions"><button class="btn" data-act="repRegen">重新產生</button><button class="btn primary" data-act="repCopy">一鍵複製</button></div>
@@ -1106,6 +1263,13 @@ function viewTopics(n) {
       <span>已建卡 <b>${vids.length}</b>　已完成 <b>${fin}</b>${total ? `　剩 <b>${Math.max(0, total - fin)}</b> 支` : ''}</span>
     </div>
     ${batchRows ? `<div class="batches">${batchRows}</div>` : ''}
+    ${(() => {
+      const list = allPays().filter(x => x.ip === n && !x.projectId).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      const sum = st => list.filter(x => !st || x.status === st).reduce((a, x) => a + (Number(x.amount) || 0), 0);
+      const lastPayer = (list.filter(x => x.payer).slice(-1)[0] || {}).payer || '';
+      return `<details class="contract-pay" ${list.length ? 'open' : ''}><summary class="sub-h"><span>💰 合約收款${list.length ? `　合計 ${money(sum())}・已入帳 ${money(sum('paid'))}` : '（可以分期，例如簽約款、完成款）'}</span></summary>
+        <div class="ft-body">${list.length ? `<div class="mini-list">${list.map(x => payRow(x)).join('')}</div>` : ''}${payAddForm('ip', { ip: n, payer: lastPayer })}</div></details>`;
+    })()}
     <form class="quick" id="topicForm" autocomplete="off"><textarea id="topicInput" rows="1" placeholder="新增選題，按 Enter 送出（可一次貼上多行，一行一個）" aria-label="新增選題"></textarea><button class="btn primary" type="submit">新增</button></form>
     <div class="chips">${chips}</div>
     <div class="tbar">
@@ -1276,6 +1440,9 @@ function viewPrefs() {
       <div style="display:flex;gap:8px"><input type="text" id="newPlat" placeholder="新增平台，例如 YouTube"><button class="btn" data-act="addPlat">新增</button></div>
     </section>
     <section class="panel"><h2>IP 名單</h2><p>IP 的新增、改名和需求規格，請到上方的「IP」頁管理。</p><div><a class="btn" href="#ips">前往 IP 頁</a></div></section>
+    <section class="panel"><h2>收款提醒</h2>
+      <label class="f" style="max-width:320px"><span>請款超過幾天還沒入帳要提醒？</span><input type="number" id="payDaysInput" min="1" value="${payDays()}"></label>
+    </section>
     <section class="panel"><h2>推播通知</h2>
       ${(() => { const st = pushState();
         const sched = '<p>會在這些時間通知你：<br>・每天約 8:15～8:50：今天到期、逾期，以及明天要提案／上傳的項目<br>・週日約 19:15～19:50：提醒產生週報</p>';
@@ -1404,6 +1571,8 @@ function openProject(id, preset = {}) {
         <form id="ftAdd" class="quick" style="box-shadow:none" autocomplete="off"><textarea id="ftInput" rows="1" placeholder="輸入毛片名稱，按 Enter 新增（可一次貼上多行）" aria-label="新增毛片"></textarea><button class="btn small" type="submit">新增</button></form></div>
       </details>
 
+      ${isNew ? '' : `<div class="sub-h"><span>💰 收款</span></div><div id="pPays"></div>`}
+
       <div class="sub-h"><span id="rvHead">退件紀錄（${p.revisions.length} 次）</span></div>
       <div id="pRevs"></div>
       <div class="inline-add"><input type="date" id="rvDate" value="${today()}" aria-label="退件日期"><input type="text" id="rvNote" placeholder="補記一筆修改意見（不會改變狀態）" aria-label="修改意見"><button class="btn small" type="button" id="rvAdd">加入</button></div>
@@ -1433,6 +1602,14 @@ function openProject(id, preset = {}) {
     $$('[data-ed]', $('#pEdits')).forEach(b => b.onclick = () => { if (!arm(b, '確定？')) return; p.edits = p.edits.filter(r => r.id !== b.dataset.ed); renderEdits(); });
   };
   renderEdits();
+  const renderPPays = () => {
+    const box = $('#pPays'); if (!box) return;
+    const list = allPays().filter(x => x.projectId === p.id).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const lastPayer = (allPays().filter(x => x.ip && x.ip === p.ip && x.payer).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || {}).payer || '';
+    box.innerHTML = (list.length ? `<div class="mini-list">${list.map(x => payRow(x)).join('')}</div>` : '') + payAddForm('proj', { projectId: p.id, ip: p.ip || '', title: p.name, payer: lastPayer });
+  };
+  renderPPays();
+  openProject.refreshPays = renderPPays;
   p.footage = (p.footage || []).slice();
   const saveFootage = () => {
     if (!isNew && DB().projects[p.id]) { DB().projects[p.id].footage = JSON.parse(JSON.stringify(p.footage)); DB().projects[p.id].updatedAt = Date.now(); Store.save(); render(); }
@@ -1541,7 +1718,7 @@ function openModal(html) {
   document.body.appendChild(bg);
   document.body.style.overflow = 'hidden';
 }
-function closeModal() { const m = $('#modalBg'); if (m) m.remove(); document.body.style.overflow = ''; openProject.refresh = null; }
+function closeModal() { const m = $('#modalBg'); if (m) m.remove(); document.body.style.overflow = ''; openProject.refresh = null; openProject.refreshPays = null; }
 let toastTimer;
 function toast(msg, action) {
   let el = $('#toast');
@@ -1600,6 +1777,15 @@ const ACTIONS = {
   calMove: el => { UI.calMonth = addMonths(UI.calMonth, Number(el.dataset.val)); render(); },
   calToday: () => { UI.calMonth = today().slice(0, 7); UI.calSel = today(); render(); },
   repTab: el => { UI.repTab = el.dataset.val; render(); },
+  payFilter: el => { UI.payFilter = el.dataset.val; render(); },
+  newPay: () => openPay(null, { ip: UI.payIp && UI.payIp !== 'all' ? UI.payIp : '', payer: UI.payPayer && UI.payPayer !== 'all' ? UI.payPayer : '' }),
+  editPay: el => openPay(el.dataset.id),
+  payCopy: () => {
+    const list = allPays().filter(x => x.status === 'billed').sort((a, b) => (a.billedDate || '').localeCompare(b.billedDate || ''));
+    if (!list.length) { toast('目前沒有待入帳的款項'); return; }
+    const T = today(), total = list.reduce((a, x) => a + (Number(x.amount) || 0), 0);
+    copyText(`💰 待入帳清單（${md(T)}）\n` + list.map(x => `・${x.payer ? `【${x.payer}】` : ''}${x.title}　${money(x.amount)}　請款 ${x.billedDate ? md(x.billedDate) : '—'}${payLate(x, T) ? `（已 ${diffDays(T, x.billedDate)} 天）` : ''}`).join('\n') + `\n合計 ${money(total)}`);
+  },
   repMove: el => { const n = Number(el.dataset.val); if (UI.repTab === 'week') UI.repWeek = addDays(UI.repWeek, 7 * n); else UI.repMonth = addMonths(UI.repMonth, n); render(); },
   repRegen: el => { if (!arm(el, '確定？會清掉修改')) return; render(); toast('已重新產生'); },
   repCopy: () => { const ta = $('#reportText'); copyText(ta.value, ta); },
@@ -1742,6 +1928,10 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'ipName') { renameIp(UI.ipSel, t.value.trim()); return; }
+  if (t.dataset && t.dataset.pay === 'status') { const x = DB().payments[t.dataset.id]; if (!x) return; setPayStatus(x, t.value); Store.upsert('payments', x); if (openProject.refreshPays) openProject.refreshPays(); toast(`已改成「${payStName(t.value)}」`); return; }
+  if (t.id === 'payIp') { UI.payIp = t.value; render(); return; }
+  if (t.id === 'payPayer') { UI.payPayer = t.value; render(); return; }
+  if (t.id === 'payDaysInput') { DB().settings.payDays = Math.max(1, parseInt(t.value, 10) || 30); Store.saveSettings(); toast(`已設定：請款超過 ${payDays()} 天提醒`); return; }
   if (t.id === 'hideDoneB') { UI.hideDoneBatches = t.checked; saveUI(); render(); return; }
   if (t.dataset && t.dataset.tsel) { if (t.checked) topicSel.add(t.dataset.tsel); else topicSel.delete(t.dataset.tsel); render(); return; }
   if (t.id === 'topicAll') { const n = UI.ipSel; const shown = topicsOf(n).filter(x => UI.topicFilter === 'all' || !UI.topicFilter || x.status === UI.topicFilter); shown.forEach(x => { if (t.checked) topicSel.add(x.id); else topicSel.delete(x.id); }); render(); return; }
@@ -1767,6 +1957,19 @@ document.addEventListener('change', e => {
   }
 });
 document.addEventListener('submit', e => {
+  if (e.target.dataset && e.target.dataset.payadd) {
+    e.preventDefault();
+    const fm = e.target, preset = JSON.parse(fm.dataset.preset || '{}');
+    const F = k => fm.elements.namedItem(k);
+    const title = F('ptitle').value.trim(), amount = Number(F('pamount').value);
+    if (!title) { F('ptitle').focus(); toast('請輸入收款項目'); return; }
+    if (!amount) { F('pamount').focus(); toast('請輸入金額'); return; }
+    const x = { id: uid(), title, payer: F('ppayer').value.trim(), amount, status: 'todo', billedDate: null, paidDate: null, ip: preset.ip || '', projectId: preset.projectId || null, note: '', createdAt: Date.now() };
+    Store.upsert('payments', x);
+    if (openProject.refreshPays && fm.dataset.payadd === 'proj') openProject.refreshPays();
+    toast(`已新增收款 ${money(amount)}`);
+    return;
+  }
   if (e.target.id === 'topicForm') {
     e.preventDefault();
     const n = addTopics($('#topicInput').value);
