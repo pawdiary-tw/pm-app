@@ -507,11 +507,20 @@ function payAddForm(id, preset) {
 function openPay(id, preset = {}) {
   const isNew = !id;
   const x = isNew ? Object.assign({ id: uid(), title: '', payer: '', amount: '', status: 'todo', billedDate: null, paidDate: null, ip: '', projectId: null, note: '', createdAt: Date.now() }, preset) : { ...DB().payments[id] };
-  const projOpts = `<option value="">（不連到專案）</option>` + allProjects().filter(p => p.status !== 'done' || p.id === x.projectId).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }))
-    .map(p => `<option value="${p.id}" ${p.id === x.projectId ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  const pick = x.projectId ? 'p:' + x.projectId : (x.ip ? 'ip:' + x.ip : '');
+  const nat = (a, b) => a.name.localeCompare(b.name, 'zh-Hant', { numeric: true });
+  const ipGroup = DB().settings.ips.length ? `<optgroup label="IP 合約">${DB().settings.ips.map(n => `<option value="ip:${esc(n)}" ${pick === 'ip:' + n ? 'selected' : ''}>${esc(n)}（合約）</option>`).join('')}</optgroup>` : '';
+  const platGroups = DB().settings.platforms.map(pl => {
+    const ps = allProjects().filter(p => p.platform === pl.id && p.status !== 'done').sort(nat);
+    return ps.length ? `<optgroup label="${esc(pl.name)}">${ps.map(p => `<option value="p:${p.id}" ${pick === 'p:' + p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  const doneList = allProjects().filter(p => p.status === 'done').sort(nat);
+  const doneGroup = doneList.length ? `<optgroup label="已完成的專案">${doneList.map(p => `<option value="p:${p.id}" ${pick === 'p:' + p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>` : '';
+  const pickOpts = `<option value="">（其他，自己輸入）</option>${ipGroup}${platGroups}${doneGroup}`;
   openModal(`<div class="modal-h"><h2>${isNew ? '新增收款' : '收款內容'}</h2><button class="icon-btn" data-act="closeModal" aria-label="關閉">✕</button></div>
     <div class="modal-b">
-      <label class="f"><span>項目</span><input type="text" id="yTitle" value="${esc(x.title)}" placeholder="例如：打漾 合約簽約款 50%"></label>
+      <label class="f"><span>收款對象</span><select id="yPick">${pickOpts}</select></label>
+      <label class="f"><span>項目名稱</span><input type="text" id="yTitle" value="${esc(x.title)}" placeholder="選了上面的對象會自動帶入，也可以自己改"></label>
       <div class="f-row">
         <label class="f"><span>付款方</span><input type="text" id="yPayer" list="payerList2" value="${esc(x.payer)}" placeholder="客戶或公司名稱"><datalist id="payerList2">${payerList().map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist></label>
         <label class="f"><span>金額（NT$）</span><input type="number" id="yAmount" min="0" step="1" value="${esc(x.amount)}"></label>
@@ -522,10 +531,6 @@ function openPay(id, preset = {}) {
         <label class="f"><span>請款日</span><input type="date" id="yBilled" value="${x.billedDate || ''}"></label>
         <label class="f"><span>入帳日</span><input type="date" id="yPaid" value="${x.paidDate || ''}"></label>
       </div>
-      <div class="f-row">
-        <label class="f"><span>IP（合約收款用）</span><input type="text" id="yIp" list="ipList3" value="${esc(x.ip || '')}" placeholder="選填"><datalist id="ipList3">${DB().settings.ips.map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist></label>
-        <label class="f"><span>連到專案</span><select id="yProj">${projOpts}</select></label>
-      </div>
       <label class="f"><span>備註</span><textarea id="yNote" rows="2" placeholder="例如：發票號碼、匯款帳號末五碼">${esc(x.note || '')}</textarea></label>
     </div>
     <div class="modal-f">${isNew ? '' : '<button class="btn danger" id="yDel">刪除</button>'}<div class="r"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="ySave">儲存</button></div></div>`);
@@ -534,7 +539,19 @@ function openPay(id, preset = {}) {
     if (b.dataset.val !== 'todo' && !$('#yBilled').value) $('#yBilled').value = today();
     if (b.dataset.val === 'paid' && !$('#yPaid').value) $('#yPaid').value = today();
   });
-  $('#yTitle').focus();
+  // 選了對象：自動帶入名稱、付款方（沿用這個 IP 上一次的付款方）
+  let autoTitle = x.title;
+  const lastPayerOf = ip => (allPays().filter(y => y.ip === ip && y.payer).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || {}).payer || '';
+  $('#yPick').onchange = () => {
+    const v = $('#yPick').value; let title = '', ip = '';
+    if (v.startsWith('p:')) { const p = DB().projects[v.slice(2)]; if (p) { title = p.name; ip = p.ip || ''; } }
+    else if (v.startsWith('ip:')) { ip = v.slice(3); title = `${ip} 合約款`; }
+    const t = $('#yTitle');
+    if (!t.value.trim() || t.value === autoTitle) { t.value = title; autoTitle = title; }
+    if (ip && !$('#yPayer').value.trim()) $('#yPayer').value = lastPayerOf(ip);
+    if (v.startsWith('ip:')) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+  };
+  if (isNew && !x.projectId && !x.ip) $('#yPick').focus(); else $('#yTitle').focus();
   const del = $('#yDel');
   if (del) del.onclick = () => { if (!arm(del, '確定刪除？')) return; closeModal(); Store.remove('payments', x.id); toast('已刪除收款'); };
   $('#ySave').onclick = () => {
@@ -544,8 +561,11 @@ function openPay(id, preset = {}) {
     x.billedDate = $('#yBilled').value || null; x.paidDate = $('#yPaid').value || null;
     if (x.status === 'todo') { x.billedDate = null; x.paidDate = null; }
     if (x.status === 'billed') x.paidDate = null;
-    x.ip = $('#yIp').value.trim(); x.projectId = $('#yProj').value || null; x.note = $('#yNote').value;
-    if (x.projectId && !x.ip) { const p = DB().projects[x.projectId]; if (p && p.ip) x.ip = p.ip; }
+    const v = $('#yPick').value;
+    if (v.startsWith('p:')) { x.projectId = v.slice(2); const p = DB().projects[x.projectId]; x.ip = (p && p.ip) || ''; }
+    else if (v.startsWith('ip:')) { x.projectId = null; x.ip = v.slice(3); }
+    else { x.projectId = null; x.ip = ''; }
+    x.note = $('#yNote').value;
     closeModal(); Store.upsert('payments', x); toast(isNew ? '已新增收款' : '已儲存');
   };
 }
