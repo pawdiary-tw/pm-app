@@ -1124,7 +1124,10 @@ function viewPays() {
   if (UI.payIp && UI.payIp !== 'all') list = list.filter(x => x.ip === UI.payIp);
   if (UI.payPayer && UI.payPayer !== 'all') list = list.filter(x => x.payer === UI.payPayer);
   const rank = { billed: 0, todo: 1, paid: 2 };
-  list = list.slice().sort((a, b) => (payLate(b, T) - payLate(a, T)) || rank[a.status] - rank[b.status] || (a.billedDate || a.paidDate || '9').localeCompare(b.billedDate || b.paidDate || '9') || (a.createdAt || 0) - (b.createdAt || 0));
+  const nat = (u, v) => (u || '').localeCompare(v || '', 'zh-Hant', { numeric: true });
+  // 逾期的最上面 → 狀態 → 同一個 IP（或付款方）排在一起 → 名稱照數字順序
+  list = list.slice().sort((a, b) => (payLate(b, T) - payLate(a, T)) || rank[a.status] - rank[b.status]
+    || nat(a.ip || a.payer, b.ip || b.payer) || nat(a.title, b.title) || (a.createdAt || 0) - (b.createdAt || 0));
   const chip = (val, label) => `<button class="chip" data-act="payFilter" data-val="${val}" aria-pressed="${UI.payFilter === val}">${label}</button>`;
   const [y, m] = UI.repMonth.split('-').map(Number);
   return `<div class="page">
