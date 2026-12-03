@@ -137,6 +137,11 @@ const Store = {
       }
       this.data.meta.editDoing = true; this.save();
     }
+    if (!this.data.meta.editPrice) {
+      const e = this.data.settings.platforms.find(p => p.id === 'edit') || this.data.settings.platforms.find(p => p.name === '剪輯');
+      if (e && !e.unitPrice) e.unitPrice = 1000;
+      this.data.meta.editPrice = true; this.save();
+    }
     if (!this.data.meta.opsV1) {
       // 「操盤」平台改用新流程；之前借用其他欄位名稱的卡片，依名稱搬到對應的新欄位
       const pls = this.data.settings.platforms;
@@ -503,6 +508,15 @@ function payAddForm(id, preset) {
     <input type="number" name="pamount" min="0" step="1" placeholder="金額" aria-label="金額">
     <button class="btn small" type="submit">＋ 新增收款</button></form>
     <datalist id="payerList">${payerList().map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist>`;
+}
+/* 平台有設定「每支單價」：新專案自動建立一筆未請款的收款 */
+function autoPay(p) {
+  const pl = platform(p.platform), price = pl && Number(pl.unitPrice);
+  if (!price || allPays().some(x => x.projectId === p.id)) return null;
+  const samePlat = allPays().filter(x => x.payer && x.projectId && (DB().projects[x.projectId] || {}).platform === p.platform).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const x = { id: uid(), title: p.name, payer: (samePlat[0] || {}).payer || '', amount: price, status: 'todo', billedDate: null, paidDate: null, ip: p.ip || '', projectId: p.id, note: '', createdAt: Date.now() };
+  DB().payments[x.id] = x;
+  return x;
 }
 function openPay(id, preset = {}) {
   const isNew = !id;
@@ -1350,7 +1364,7 @@ function openBatchModal(n) {
     todo.forEach((t, i) => {
       const p = { id: uid(), name: `${n}｜${t.title}`, ip: n, platform: pid, category: '', status: shootDate ? 'booked' : 'approved', priority: 'mid',
         proposeDate: null, launchDate: null, dueDate: null, shootDate, batch, editor: '', topicId: t.id, revisions: [], edits: [], completedAt: null, note: '', createdAt: now + i, updatedAt: now };
-      DB().projects[p.id] = p;
+      DB().projects[p.id] = p; autoPay(p);
       t.projectId = p.id; t.batch = batch; t.status = 'picked'; t.updatedAt = now;
     });
     topicSel.clear(); closeModal(); Store.save(); render();
@@ -1449,6 +1463,10 @@ function viewPrefs() {
         <input type="text" value="${esc(p.name)}" data-change="platName" data-id="${esc(p.id)}" aria-label="平台名稱">
         <button class="btn small danger" data-act="delPlat" data-id="${esc(p.id)}">刪除</button>
       </div>
+      ${(() => { const miss = allProjects().filter(x => x.platform === p.id && !allPays().some(y => y.projectId === x.id)).length;
+        return `<div class="price-line"><label class="hint">每支單價 NT$ <input type="number" min="0" step="100" value="${Number(p.unitPrice) || ''}" placeholder="不設定" data-change="platPrice" data-id="${esc(p.id)}" aria-label="${esc(p.name)} 每支單價"></label>
+          <span class="hint">${Number(p.unitPrice) ? '新增專案時會自動建立這筆收款' : '有填的話，新增專案時會自動建立收款'}</span>
+          ${Number(p.unitPrice) && miss ? `<button class="btn small" data-act="fillPays" data-id="${esc(p.id)}">幫目前 ${miss} 支沒有收款的補上</button>` : ''}</div>`; })()}
       <div class="col-pick"><span class="hint">看板欄位：</span><button class="btn small ghost" data-act="renameCols" data-id="${esc(p.id)}">✏️ 欄位名稱／順序</button>${platOrder(p).map(id => STATUS.find(x => x.id === id)).map(st => `<button class="chip small" data-act="togCol" data-id="${esc(p.id)}" data-val="${st.id}" aria-pressed="${platCols(p).includes(st.id)}">${esc(stName(st.id, p.id))}</button>`).join('')}</div>
       <div class="chips">${p.categories.map((c, i) => `<span class="cat-chip">${esc(c)}<button data-act="delCat" data-id="${esc(p.id)}" data-val="${i}" aria-label="刪除分類 ${esc(c)}">✕</button></span>`).join('')}
         <input type="text" class="cat-add" placeholder="＋ 分類" data-enter="addCat" data-id="${esc(p.id)}" aria-label="新增分類"></div>
@@ -1723,8 +1741,9 @@ function openProject(id, preset = {}) {
       return;
     }
     applyStatus(p, to);
+    const ap = isNew ? autoPay(p) : null;
     Store.upsert('projects', p);
-    if (isNew) toast(`已新增專案「${p.name}」`);
+    if (isNew) toast(`已新增專案「${p.name}」${ap ? `，並建立收款 ${money(ap.amount)}` : ''}`);
   };
 }
 
@@ -1878,6 +1897,13 @@ const ACTIONS = {
     if (cols.includes(id)) { if (cols.length === 1) { toast('至少要留一個欄位'); return; } cols = cols.filter(x => x !== id); } else cols.push(id);
     pl.columns = cols; Store.saveSettings();
   },
+  fillPays: el => {
+    const pl = platform(el.dataset.id);
+    const list = allProjects().filter(x => x.platform === pl.id && !allPays().some(y => y.projectId === x.id));
+    if (!arm(el, `建立 ${list.length} 筆 ${money(pl.unitPrice)} 的收款？`)) return;
+    list.forEach(x => { const y = autoPay(x); if (y && x.status === 'done') y.note = '補建（專案已完成，請確認是否已收款）'; });
+    Store.save(); render(); toast(`已補上 ${list.length} 筆收款，可以到「回報 → 收款」確認狀態`);
+  },
   delCat: el => { const pl = platform(el.dataset.id); pl.categories.splice(Number(el.dataset.val), 1); Store.saveSettings(); },
   exportFile: () => {
     const blob = new Blob([JSON.stringify(DB(), null, 2)], { type: 'application/json' });
@@ -1965,6 +1991,7 @@ document.addEventListener('change', e => {
   if (t.id === 'quickWhen') { UI.qWhen = t.value; $('#quickDate').hidden = t.value !== 'pick'; if (t.value === 'pick') $('#quickDate').focus(); }
   if (t.id === 'quickDate') UI.qDate = t.value;
   if (t.id === 'quickProj') UI.qProj = t.value;
+  if (t.dataset && t.dataset.change === 'platPrice') { const pl = platform(t.dataset.id); pl.unitPrice = Math.max(0, Number(t.value) || 0); Store.saveSettings(); toast(pl.unitPrice ? `「${pl.name}」每支 ${money(pl.unitPrice)}` : `「${pl.name}」已取消單價`); return; }
   if (t.dataset && t.dataset.change === 'platColor') { platform(t.dataset.id).color = t.value; Store.saveSettings(); }
   if (t.dataset && t.dataset.change === 'platName') { const v = t.value.trim(); if (v) { platform(t.dataset.id).name = v; Store.saveSettings(); } }
   if (t.id === 'importFile' && t.files[0]) {

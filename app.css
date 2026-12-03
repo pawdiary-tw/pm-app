@@ -406,3 +406,6 @@ details.sec[open] > summary .sec-h::after{transform:rotate(90deg)}
 .contract-pay > summary span::before{content:"▸ ";display:inline-block;color:var(--muted);transition:transform .15s}
 .contract-pay[open] > summary span::before{transform:rotate(90deg)}
 .pay-card small b{font-size:inherit;font-family:inherit;color:var(--late)}
+
+.price-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.price-line input{width:110px!important;padding:3px 8px!important;margin-left:4px}
