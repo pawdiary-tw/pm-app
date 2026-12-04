@@ -2065,7 +2065,31 @@ let lastDay = today();
 setInterval(() => { if (today() !== lastDay) { lastDay = today(); render(); } }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && today() !== lastDay) { lastDay = today(); render(); } });
 
+/* 日期欄位：旁邊加「✕ 清除」，並讓 iPhone 的「重置」真的清空（不再回到原本的日期） */
+function enhanceDates(root) {
+  root.querySelectorAll('input[type=date]:not([data-enh])').forEach(inp => {
+    inp.dataset.enh = '1';
+    const v = inp.value; inp.removeAttribute('value'); inp.value = v;
+    const wrap = document.createElement('span'); wrap.className = 'date-wrap';
+    inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'date-clear'; btn.textContent = '✕'; btn.setAttribute('aria-label', '清除日期'); btn.title = '清除日期';
+    wrap.appendChild(btn);
+    const sync = () => { btn.hidden = !inp.value; };
+    inp.addEventListener('input', sync); inp.addEventListener('change', sync); sync();
+    btn.addEventListener('click', e => {
+      e.preventDefault(); e.stopPropagation();
+      inp.value = ''; sync();
+      inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+}
+let enhQueued = false;
+new MutationObserver(() => { if (enhQueued) return; enhQueued = true; queueMicrotask(() => { enhQueued = false; enhanceDates(document); }); })
+  .observe(document.body, { childList: true, subtree: true });
+
 Store.load();
 render();
+enhanceDates(document);
 initSync();
 })();
