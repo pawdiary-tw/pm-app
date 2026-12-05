@@ -22,6 +22,8 @@ const inRange = (d, a, b) => !!d && d >= a && d <= b;
 const lastDayOfMonth = ym => { const [y, m] = ym.split('-').map(Number); return fmt(new Date(y, m, 0)); };
 const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 
+/* 平台用的灰色系（深淺、冷暖不同，才分得出來；白字放上去也看得清楚） */
+const GRAYS = ['#3f4045', '#6b6d73', '#857b70', '#5d6a72', '#6e7a6b', '#80747d', '#736a5f', '#4e5a5c', '#8c8c8f', '#59606b'];
 const STATUS = [
   { id: 'prep', name: '提案準備', bg: '#e3e5ea', fg: '#3d4352' },
   { id: 'proposed', name: '已提案', bg: '#d6e6f7', fg: '#1d4f86' },
@@ -70,14 +72,14 @@ const UI_KEY = 'pm.ui.v1';
 
 function defaultPlatforms() {
   return withCols([
-    { id: 'ig', name: 'IG', color: '#d6336c', categories: ['貼文', 'Reels', '限動', '合作'] },
-    { id: 'threads', name: 'Threads', color: '#5b6170', categories: ['貼文', '串文'] },
-    { id: 'shopee', name: '蝦皮', color: '#ee4d2d', categories: ['活動', '商品上架', '廣告'] },
-    { id: 'web', name: '官網', color: '#1f7fb8', categories: ['頁面更新', '活動頁', '部落格'] },
-    { id: 'brand', name: '品牌', color: '#2f9e6e', categories: ['活動討論', '其他'] },
-    { id: 'edit', name: '剪輯', color: '#7a4fd0', categories: ['IG Reels', '短影音', '長影片', '廣告素材'] },
-    { id: 'shoot', name: '拍攝', color: '#b8611a', categories: ['商品拍攝', '形象拍攝', '短影音拍攝', '活動紀錄'] },
-    { id: 'ops', name: '操盤', color: '#b5476b', categories: ['短影音'] },
+    { id: 'ig', name: 'IG', color: '#3f4045', categories: ['貼文', 'Reels', '限動', '合作'] },
+    { id: 'threads', name: 'Threads', color: '#6b6d73', categories: ['貼文', '串文'] },
+    { id: 'shopee', name: '蝦皮', color: '#857b70', categories: ['活動', '商品上架', '廣告'] },
+    { id: 'web', name: '官網', color: '#5d6a72', categories: ['頁面更新', '活動頁', '部落格'] },
+    { id: 'brand', name: '品牌', color: '#6e7a6b', categories: ['活動討論', '其他'] },
+    { id: 'edit', name: '剪輯', color: '#80747d', categories: ['IG Reels', '短影音', '長影片', '廣告素材'] },
+    { id: 'shoot', name: '拍攝', color: '#736a5f', categories: ['商品拍攝', '形象拍攝', '短影音拍攝', '活動紀錄'] },
+    { id: 'ops', name: '操盤', color: '#4e5a5c', categories: ['短影音'] },
   ]);
 }
 function withCols(list) {
@@ -86,7 +88,7 @@ function withCols(list) {
 }
 
 function emptyData() {
-  return { version: 1, meta: { addedEdit: true, addedShoot: true, addedCols: true, addedNames: true, editDoing: true, opsV1: true }, settings: { platforms: defaultPlatforms(), ips: ['自己'] }, ipProfiles: {}, projects: {}, tasks: {}, topics: {}, payments: {} };
+  return { version: 1, meta: { addedEdit: true, addedShoot: true, addedCols: true, addedNames: true, editDoing: true, opsV1: true, grayPlats: true }, settings: { platforms: defaultPlatforms(), ips: ['自己'] }, ipProfiles: {}, projects: {}, tasks: {}, topics: {}, payments: {} };
 }
 
 /* IP 需求的預設欄位（新增 IP 時自動帶入，之後每個 IP 可以各自增減） */
@@ -136,6 +138,16 @@ const Store = {
         if (Array.isArray(e.columns) && !e.columns.includes('doing')) e.columns.push('doing');
       }
       this.data.meta.editDoing = true; this.save();
+    }
+    if (!this.data.meta.grayPlats) {
+      const known = { ig: '#3f4045', threads: '#6b6d73', shopee: '#857b70', web: '#5d6a72', brand: '#6e7a6b', edit: '#80747d', shoot: '#736a5f', ops: '#4e5a5c' };
+      const used = new Set(Object.values(known)); let k = 0;
+      this.data.settings.platforms.forEach(p => {
+        if (known[p.id]) { p.color = known[p.id]; return; }
+        while (used.has(GRAYS[k % GRAYS.length]) && k < GRAYS.length) k++;
+        p.color = GRAYS[k % GRAYS.length]; used.add(p.color); k++;
+      });
+      this.data.meta.grayPlats = true; this.save();
     }
     if (!this.data.meta.editPrice) {
       const e = this.data.settings.platforms.find(p => p.id === 'edit') || this.data.settings.platforms.find(p => p.name === '剪輯');
@@ -1833,7 +1845,7 @@ const ACTIONS = {
   repCopy: () => { const ta = $('#reportText'); copyText(ta.value, ta); },
   addPlat: () => {
     const v = $('#newPlat').value.trim(); if (!v) { $('#newPlat').focus(); return; }
-    const colors = ['#7a4fd0', '#c2410c', '#0f766e', '#a21caf', '#b45309', '#0369a1'];
+    const colors = GRAYS;
     DB().settings.platforms.push({ id: 'p' + Date.now().toString(36), name: v, color: colors[DB().settings.platforms.length % colors.length], categories: [], columns: ALL_COLS() });
     Store.saveSettings(); toast(`已新增平台「${v}」`);
   },
