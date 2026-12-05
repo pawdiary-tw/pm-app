@@ -1,24 +1,16 @@
 /* 個人專案管理｜樣式
    版面：桌機上方導覽列＋內容；手機底部分頁列。看板橫向捲動。 */
 :root{
-  --bg:#f4f5f8; --surface:#ffffff; --sunk:#eceef3; --ink:#1b2030; --muted:#636a7c; --line:#dfe2ea;
-  --accent:#4353d6; --accent-ink:#ffffff; --accent-soft:#e7e9fc;
-  --late:#c8322b; --late-soft:#fbe6e4; --warn:#9a5c00; --warn-soft:#fcefd6; --ok:#287548; --ok-soft:#ddf1e5;
-  --star:#d99400; --shadow:0 1px 2px rgba(20,24,40,.06),0 4px 14px rgba(20,24,40,.06);
+  /* 固定淺色・灰色系 */
+  color-scheme:light;
+  --bg:#f2f2f1; --surface:#ffffff; --sunk:#ebebea; --ink:#2c2c2e; --muted:#77777b; --line:#dfdfdd;
+  --accent:#58595d; --accent-ink:#ffffff; --accent-soft:#e6e6e5;
+  --late:#b4483f; --late-soft:#f5e4e1; --warn:#8a6a2c; --warn-soft:#f3ecdd; --ok:#4e7a5e; --ok-soft:#e3ece6;
+  --star:#b38d3a; --shadow:0 1px 2px rgba(30,30,30,.05),0 4px 14px rgba(30,30,30,.05);
   --font:"Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
   --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
   --nav-h:60px;
 }
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#13151c; --surface:#1c1f28; --sunk:#252935; --ink:#e7e9f0; --muted:#9aa0b1; --line:#2f3340;
-  --accent:#8794ff; --accent-ink:#11131a; --accent-soft:#272c4b;
-  --late:#ff7d74; --late-soft:#3c1e1e; --warn:#f0b54e; --warn-soft:#382b13; --ok:#6cd398; --ok-soft:#163124;
-  --star:#f4c04a; --shadow:0 1px 2px rgba(0,0,0,.3); color-scheme:dark}}
-:root[data-theme="dark"]{
-  --bg:#13151c; --surface:#1c1f28; --sunk:#252935; --ink:#e7e9f0; --muted:#9aa0b1; --line:#2f3340;
-  --accent:#8794ff; --accent-ink:#11131a; --accent-soft:#272c4b;
-  --late:#ff7d74; --late-soft:#3c1e1e; --warn:#f0b54e; --warn-soft:#382b13; --ok:#6cd398; --ok-soft:#163124;
-  --star:#f4c04a; --shadow:0 1px 2px rgba(0,0,0,.3); color-scheme:dark}
 
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -274,9 +266,9 @@ details.sec[open] > summary .sec-h::after{transform:rotate(90deg)}
 .mm{display:flex;flex-direction:column;gap:16px;min-width:0}
 .mm-top{display:grid;grid-template-columns:minmax(200px,260px) 1fr;gap:16px;align-items:center}
 @media (max-width:700px){.mm-top{grid-template-columns:1fr}}
-.mm-center{background:#fbe3cf;color:#4a2a12;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.mm-center{background:var(--sunk);color:var(--ink);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
 .mm-ip{font-weight:900;font-size:1.15rem}
-.mm-center input{background:rgba(255,255,255,.75)!important;border-color:transparent!important;color:#4a2a12}
+.mm-center input{background:var(--surface)!important;border-color:transparent!important;color:var(--ink)}
 .mm-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 @media (max-width:520px){.mm-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .mm-node{display:flex;justify-content:space-between;align-items:center;gap:6px;border-radius:999px;padding:6px 12px;font-size:.82rem;text-decoration:none;color:inherit;min-width:0}
