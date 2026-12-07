@@ -1,0 +1,25 @@
+name: 自動發文－更新權杖
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 每週一台灣時間 10:17 換一次權杖（Meta 權杖 60 天沒換就會過期）
+    - cron: '17 2 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 更新權杖
+        run: node scripts/autopost-refresh.mjs
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          AUTOPOST_GH_TOKEN: ${{ secrets.AUTOPOST_GH_TOKEN }}

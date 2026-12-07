@@ -1,0 +1,42 @@
+name: 自動發文
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只檢查（權杖、試算表、媒體網址），不發文'
+        required: false
+        default: true
+        type: boolean
+  schedule:
+    # 每 10 分鐘檢查一次試算表，時間到的就發出去。
+    # GitHub 的排程常會晚幾分鐘到幾十分鐘，所以實際發文時間不會分秒不差。
+    - cron: '3-59/10 * * * *'
+
+# 同一時間只跑一個，避免重複發文
+concurrency:
+  group: autopost
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 發文
+        run: node scripts/autopost.mjs
+        env:
+          AUTOPOST_SHEET_ID: ${{ secrets.AUTOPOST_SHEET_ID }}
+          AUTOPOST_SHEET_TAB: ${{ vars.AUTOPOST_SHEET_TAB }}
+          GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '0' }}
