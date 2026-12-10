@@ -37,7 +37,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .nav .count{font-family:var(--mono);font-size:.7rem;background:var(--late);color:#fff;border-radius:999px;padding:0 6px;line-height:1.5}
 @media (max-width:760px){
   .topbar .nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surface);border-top:1px solid var(--line);
-    display:grid;grid-template-columns:repeat(6,1fr);gap:0;padding:4px max(4px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px))}
+    display:grid;grid-template-columns:repeat(8,1fr);gap:0;padding:4px max(4px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(4px,env(safe-area-inset-left,0px))}
   .nav a{flex-direction:column;gap:1px;font-size:.7rem;padding:6px 2px;position:relative}
   .nav a[aria-current="page"]{background:none}
   .nav .count{position:absolute;top:2px;left:calc(50% + 6px)}
@@ -464,3 +464,32 @@ details.sec[open] > summary .sec-h::after{transform:rotate(90deg)}
   .side-foot{display:contents}
 }
 .date-wrap:has(> input[hidden]){display:none}
+
+/* ---------- 審片台 ---------- */
+.rev-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:1px solid var(--line);cursor:pointer;flex-wrap:wrap}
+.rev-row:first-child{border-top:0}
+.rev-row:hover{background:var(--sunk)}
+.rev-btns{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.sec-h .spill{font-size:.72rem}
+/* ---------- 社群排程 ---------- */
+.soc-week{display:flex;flex-direction:column;gap:10px}
+.soc-day{display:flex;flex-direction:column;gap:6px}
+.soc-day-h{display:flex;align-items:center;gap:8px;font-size:.88rem;color:var(--muted);padding:0 2px}
+.soc-day-h b{color:var(--ink);font-family:var(--mono);font-weight:500}
+.soc-day-h .icon-btn{margin-left:auto}
+.soc-day.is-today .soc-day-h b{color:var(--accent);font-weight:700}
+.post-row{display:flex;align-items:center;gap:12px;padding:9px 12px;border-top:1px solid var(--line);cursor:pointer;min-width:0}
+.post-row:first-child{border-top:0}
+.post-row:hover{background:var(--sunk)}
+.post-time{font-family:var(--mono);font-size:.8rem;color:var(--muted);min-width:44px}
+.post-row.st-published .row-title{color:var(--muted)}
+.seg-wrap{flex-wrap:wrap}
+/* ---------- 數據 ---------- */
+.met-table{overflow-x:auto}
+.met-table table{border-collapse:collapse;width:100%;min-width:520px;font-size:.88rem}
+.met-table th,.met-table td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.met-table thead th{font-size:.78rem;color:var(--muted);font-weight:500}
+.met-table input{width:100%;min-width:90px;padding:6px 8px;font-variant-numeric:tabular-nums}
+.met-table small{display:block;font-size:.72rem;color:var(--muted);margin-top:2px;font-family:var(--mono)}
+.met-auto{font-family:var(--mono);color:var(--muted);white-space:nowrap}
+@media (max-width:760px){.nav a{font-size:.62rem}.nav svg{width:20px;height:20px}}

@@ -88,7 +88,7 @@ function withCols(list) {
 }
 
 function emptyData() {
-  return { version: 1, meta: { addedEdit: true, addedShoot: true, addedCols: true, addedNames: true, editDoing: true, opsV1: true, grayPlats: true }, settings: { platforms: defaultPlatforms(), ips: ['自己'] }, ipProfiles: {}, projects: {}, tasks: {}, topics: {}, payments: {} };
+  return { version: 1, meta: { addedEdit: true, addedShoot: true, addedCols: true, addedNames: true, editDoing: true, opsV1: true, grayPlats: true }, settings: { platforms: defaultPlatforms(), ips: ['自己'] }, ipProfiles: {}, projects: {}, tasks: {}, topics: {}, payments: {}, posts: {}, metrics: {} };
 }
 
 /* IP 需求的預設欄位（新增 IP 時自動帶入，之後每個 IP 可以各自增減） */
@@ -118,6 +118,8 @@ const Store = {
     this.data.tasks = this.data.tasks || {};
     this.data.topics = this.data.topics || {};
     this.data.payments = this.data.payments || {};
+    this.data.posts = this.data.posts || {};
+    this.data.metrics = this.data.metrics || {};
     this.data.meta = this.data.meta || {};
     if (!this.data.meta.addedEdit) {
       if (!this.data.settings.platforms.some(p => p.id === 'edit' || p.name === '剪輯')) this.data.settings.platforms.push(defaultPlatforms().find(p => p.id === 'edit'));
@@ -225,8 +227,9 @@ function currentDocs() {
   Object.values(d.tasks).forEach(t => { m['tasks/' + t.id] = t; });
   Object.values(d.topics || {}).forEach(t => { m['topics/' + t.id] = t; });
   Object.values(d.payments || {}).forEach(t => { m['payments/' + t.id] = t; });
+  Object.values(d.posts || {}).forEach(t => { m['posts/' + t.id] = t; });
   Object.values(d.projects).forEach(p => { m['projects/' + p.id] = p; });
-  m['meta/state'] = { version: d.version || 1, settings: d.settings, ipProfiles: d.ipProfiles || {}, meta: d.meta || {} };
+  m['meta/state'] = { version: d.version || 1, settings: d.settings, ipProfiles: d.ipProfiles || {}, meta: d.meta || {}, metrics: d.metrics || {} };
   return m;
 }
 function scheduleSync() { if (!Sync.ready) return; clearTimeout(Sync.timer); Sync.timer = setTimeout(pushDiff, 400); }
@@ -269,6 +272,7 @@ function applyMeta(doc) {
   Store.data.settings = v.settings || { platforms: defaultPlatforms(), ips: ['自己'] };
   Store.data.ipProfiles = v.ipProfiles || {};
   Store.data.meta = v.meta || {};
+  Store.data.metrics = v.metrics || {};
   Sync.synced['meta/state'] = JSON.stringify(currentDocs()['meta/state']);
 }
 /* 有人正在打字或在回報頁修改文字時，先不要重畫畫面，免得內容被洗掉 */
@@ -291,8 +295,8 @@ async function startSync(user) {
       toast('已開啟同步，這台裝置的資料已上傳到雲端');
     } else {
       // 雲端已有資料：以雲端為準
-      const [ts, ps, tp, pm] = await Promise.all([ref.collection('tasks').get(), ref.collection('projects').get(), ref.collection('topics').get(), ref.collection('payments').get()]);
-      applyMeta(metaDoc); applyCollection('tasks', ts); applyCollection('projects', ps); applyCollection('topics', tp); applyCollection('payments', pm);
+      const [ts, ps, tp, pm, po] = await Promise.all([ref.collection('tasks').get(), ref.collection('projects').get(), ref.collection('topics').get(), ref.collection('payments').get(), ref.collection('posts').get()]);
+      applyMeta(metaDoc); applyCollection('tasks', ts); applyCollection('projects', ps); applyCollection('topics', tp); applyCollection('payments', pm); applyCollection('posts', po);
       Store.migrate(); Store.persistLocal();
       Sync.ready = true; render(); pushDiff();
     }
@@ -314,6 +318,7 @@ function listenRemote() {
   Sync.unsubs.push(ref.collection('projects').onSnapshot(handle(s => applyCollection('projects', s)), onErr));
   Sync.unsubs.push(ref.collection('topics').onSnapshot(handle(s => applyCollection('topics', s)), onErr));
   Sync.unsubs.push(ref.collection('payments').onSnapshot(handle(s => applyCollection('payments', s)), onErr));
+  Sync.unsubs.push(ref.collection('posts').onSnapshot(handle(s => applyCollection('posts', s)), onErr));
   Sync.unsubs.push(ref.collection('meta').doc('state').onSnapshot(handle(d => { if (d.exists) applyMeta(d); }), onErr));
 }
 function stopSync() { Sync.unsubs.forEach(u => u()); Sync.unsubs = []; Sync.ready = false; Sync.user = null; Sync.synced = {}; clearTimeout(Sync.timer); Sync.timer = null; }
@@ -650,6 +655,8 @@ function viewToday() {
     ${sec('', parseD(T).getDay() === 0 ? '下週' : '本週稍後', weekRows, '本週沒有其他到期項目')}
     <details class="sec" ${backlog.length && backlog.length <= 3 ? '' : ''}><summary><div class="sec-h">📥 待排程（沒有日期）<span class="n">${backlog.length}</span></div></summary>
       <div class="list" style="margin-top:6px">${backlog.length ? backlog.map(t => taskRow(t, T, { quickDue: true })).join('') : '<div class="empty">沒有待排程的任務</div>'}</div></details>
+    ${(() => { const ps = allPosts().filter(x => x.date && x.date <= T && x.status !== 'published').sort(postSort);
+      return ps.length ? `<section class="sec"><div class="sec-h">📣 今天要發的貼文<span class="n">${ps.length}</span></div><div class="list">${ps.map(x => postRow(x, { quick: true, showDate: x.date !== T })).join('')}</div></section>` : ''; })()}
     ${latePays.length ? `<section class="sec late"><div class="sec-h">💰 請款超過 ${payDays()} 天還沒入帳<span class="n">${latePays.length}</span></div>
       <div class="list">${latePays.map(x => payRow(x, { showTarget: true })).join('')}</div></section>` : ''}
     ${doneToday.length ? `<details class="sec"><summary><div class="sec-h">✅ 今天完成<span class="n">${doneToday.length}</span></div></summary>
@@ -856,6 +863,7 @@ document.addEventListener('contextmenu', e => { if (e.target.closest && e.target
 
 /* 狀態變更（含退件） */
 function applyStatus(p, to) {
+  if (p.status !== to) p.statusAt = Date.now();
   if (to === 'done' && p.status !== 'done') p.completedAt = new Date().toISOString();
   if (to !== 'done') p.completedAt = null;
   p.status = to;
@@ -915,6 +923,213 @@ function askEdit(p) {
   };
 }
 
+/* ================= 審片台 ================= */
+const REVIEW_STAGES = [
+  { id: 'review_op', title: '等我看', hint: '過片中' },
+  { id: 'review_ip', title: '等 IP 看', hint: 'IP👀' },
+  { id: 'revising', title: '修改中', hint: '改好再送回審' },
+];
+const reviewCount = () => allProjects().filter(p => p.status === 'review_op' || p.status === 'review_ip').length;
+const shortName = p => { const nm = p.name || '', pre = (p.ip || '') + '｜'; return p.ip && nm.indexOf(pre) === 0 ? nm.slice(pre.length) : nm; };
+function viewReview() {
+  const T = today();
+  const all = allProjects().filter(p => REVIEW_STAGES.some(x => x.id === p.status));
+  const ips = [...new Set(all.map(p => p.ip).filter(Boolean))].sort();
+  if (UI.revIp && UI.revIp !== 'all' && !ips.includes(UI.revIp)) UI.revIp = 'all';
+  const list = UI.revIp && UI.revIp !== 'all' ? all.filter(p => p.ip === UI.revIp) : all;
+  const nat = (a, b) => (a.ip || '').localeCompare(b.ip || '', 'zh-Hant') || (a.batch || '').localeCompare(b.batch || '', 'zh-Hant', { numeric: true }) || (a.name || '').localeCompare(b.name || '', 'zh-Hant', { numeric: true });
+  const row = p => {
+    const waited = p.statusAt ? diffDays(T, fmt(new Date(p.statusAt))) : null;
+    const ed = editsOf(p), last = ed[ed.length - 1];
+    const meta = [p.ip ? `<span class="badge info">IP ${esc(p.ip)}</span>` : '', p.batch ? `<span class="badge idle">🎬 ${esc(p.batch)}</span>` : '', p.editor ? `<span class="badge idle">✂️ ${esc(p.editor)}</span>` : '',
+      ed.length ? `<span class="badge warn">修改 ${ed.length}</span>` : '', waited != null ? `<span class="badge ${waited >= 3 ? 'late' : 'idle'}">${waited === 0 ? '今天送來' : `已等 ${waited} 天`}</span>` : ''].join('');
+    const btns = p.status === 'review_op' ? `<button class="btn small primary" data-act="revGo" data-id="${p.id}" data-val="review_ip">✅ 通過，給 IP 看</button><button class="btn small" data-act="revGo" data-id="${p.id}" data-val="revising">✏️ 要修改</button>`
+      : p.status === 'review_ip' ? `<button class="btn small primary" data-act="revGo" data-id="${p.id}" data-val="done">✅ IP 確認</button><button class="btn small" data-act="revGo" data-id="${p.id}" data-val="revising">✏️ IP 要改</button>`
+      : `<button class="btn small primary" data-act="revBack" data-id="${p.id}">改好了，送回${last && last.by === 'ip' ? ' IP' : '我這邊'}審</button>`;
+    return `<div class="rev-row" data-act="editProject" data-id="${p.id}">
+      <div class="row-main"><div class="row-title">${esc(shortName(p))}</div><div class="row-meta">${meta}</div>
+        ${p.status === 'revising' && last ? `<span class="hint">💬 ${esc(reviewerName(last.by, p))}：${esc(last.note)}</span>` : ''}</div>
+      <div class="rev-btns">${btns}</div></div>`;
+  };
+  const sections = REVIEW_STAGES.map(st => {
+    const items = list.filter(p => p.status === st.id).sort(nat);
+    return `<section class="sec"><div class="sec-h">${statusPill(st.id, opsId())}<span>${st.title}</span><span class="n">${items.length}</span></div>
+      <div class="list">${items.length ? items.map(row).join('') : `<div class="empty">${st.id === 'review_op' ? '目前沒有等你看的影片 🎉' : '沒有'}</div>`}</div></section>`;
+  }).join('');
+  return `<div class="page">
+    <header class="page-h"><div><h1>審片台</h1><p class="sub">等你看 ${list.filter(p => p.status === 'review_op').length} 支、等 IP 看 ${list.filter(p => p.status === 'review_ip').length} 支、修改中 ${list.filter(p => p.status === 'revising').length} 支</p></div></header>
+    ${ips.length > 1 ? `<div class="chips"><button class="chip" data-act="revIp" data-val="all" aria-pressed="${!UI.revIp || UI.revIp === 'all'}">全部 IP</button>${ips.map(n => `<button class="chip" data-act="revIp" data-val="${esc(n)}" aria-pressed="${UI.revIp === n}">${esc(n)}</button>`).join('')}</div>` : ''}
+    ${sections}
+    <p class="hint">按「要修改」會跳出修改紀錄，記下是操盤手還是 IP 的意見。點影片名稱可以看完整內容。</p>
+  </div>`;
+}
+
+/* ================= 社群排程 ================= */
+const POST_ST = [
+  { id: 'draft', name: '草稿', cls: 'idle' },
+  { id: 'review', name: '待審', cls: 'info' },
+  { id: 'rejected', name: '退回修改', cls: 'late' },
+  { id: 'scheduled', name: '已排程', cls: 'warn' },
+  { id: 'published', name: '已發布', cls: 'ok' },
+];
+const postStName = id => (POST_ST.find(x => x.id === id) || {}).name || id;
+const allPosts = () => Object.values(DB().posts || {});
+const postSort = (a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99') || (a.createdAt || 0) - (b.createdAt || 0);
+function postRow(x, opts = {}) {
+  const st = POST_ST.find(y => y.id === x.status) || POST_ST[0];
+  const revs = (x.revisions || []).length;
+  return `<div class="post-row st-${x.status}" data-act="editPost" data-id="${x.id}">
+    <span class="post-time">${opts.showDate && x.date ? `${md(x.date)}（${wd(x.date)}）` : ''}${x.time || (opts.showDate ? '' : '—')}</span>
+    <div class="row-main"><div class="row-title">${esc(x.title || '（未命名貼文）')}</div>
+      <div class="row-meta">${platChip(x.platform, x.type)}${x.ip ? `<span class="badge info">IP ${esc(x.ip)}</span>` : ''}${revs ? `<span class="badge late">退回 ${revs}</span>` : ''}${x.link ? '<span class="badge idle">🔗 素材</span>' : ''}</div></div>
+    ${x.status === 'published' ? `<span class="badge ok">已發布</span>` : x.status === 'scheduled' && opts.quick ? `<button class="btn small" data-act="postPublish" data-id="${x.id}">標記已發布</button>` : `<span class="badge ${st.cls}">${st.name}</span>`}
+  </div>`;
+}
+function viewSocial() {
+  const T = today();
+  if (!UI.socWeek) UI.socWeek = weekStart(T);
+  const ws = UI.socWeek, we = addDays(ws, 6);
+  const posts = allPosts();
+  const f = UI.socFilter || 'all';
+  const pass = x => f === 'all' || x.status === f;
+  const count = id => posts.filter(x => x.status === id).length;
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(ws, i), items = posts.filter(x => x.date === d && pass(x)).sort(postSort);
+    days.push(`<section class="soc-day ${d === T ? 'is-today' : ''}"><div class="soc-day-h"><b>${md(d)}</b><span>週${wd(d)}</span>${d === T ? '<span class="badge info">今天</span>' : ''}<button class="icon-btn" data-act="newPost" data-val="${d}" aria-label="${md(d)} 新增貼文">＋</button></div>
+      ${items.length ? `<div class="list">${items.map(x => postRow(x, { quick: true })).join('')}</div>` : ''}</section>`);
+  }
+  const noDate = posts.filter(x => !x.date && pass(x)).sort(postSort);
+  const chip = (id, label, n) => `<button class="chip" data-act="socFilter" data-val="${id}" aria-pressed="${f === id}">${label}${n != null ? ` ${n}` : ''}</button>`;
+  const weekPosts = posts.filter(x => inRange(x.date, ws, we));
+  return `<div class="page">
+    <header class="page-h"><div><h1>社群排程</h1><p class="sub">本週 ${weekPosts.length} 則：已發布 ${weekPosts.filter(x => x.status === 'published').length}、已排程 ${weekPosts.filter(x => x.status === 'scheduled').length}、待審 ${weekPosts.filter(x => x.status === 'review').length}</p></div>
+      <button class="btn primary" data-act="newPost" data-val="">＋ 新增貼文</button></header>
+    <div class="period"><button class="btn small" data-act="socMove" data-val="-1" aria-label="上一週">‹</button><strong>${md(ws)}（一）– ${md(we)}（日）${ws === weekStart(T) ? '　本週' : ''}</strong><button class="btn small" data-act="socMove" data-val="1" aria-label="下一週">›</button>
+      <button class="btn small" data-act="socToday">本週</button>
+      <span style="margin-left:auto"><button class="btn small" data-act="postCopyReview">複製待審給老闆（${count('review')}）</button></span></div>
+    <div class="chips">${chip('all', '全部')}${POST_ST.map(x => chip(x.id, x.name, count(x.id))).join('')}</div>
+    <div class="soc-week">${days.join('')}</div>
+    ${noDate.length ? `<section class="sec"><div class="sec-h">📝 還沒排日期<span class="n">${noDate.length}</span></div><div class="list">${noDate.map(x => postRow(x)).join('')}</div></section>` : ''}
+    <p class="hint">流程：草稿 → 待審（按「複製待審給老闆」傳給老闆）→ 通過改成已排程／退回修改會記錄老闆意見 → 發出後標記已發布。</p>
+  </div>`;
+}
+function openPost(id, preset = {}) {
+  const isNew = !id;
+  const x = isNew ? Object.assign({ id: uid(), date: today(), time: '', platform: (platform('ig') ? 'ig' : DB().settings.platforms[0].id), type: '', title: '', caption: '', link: '', ip: '', status: 'draft', revisions: [], createdAt: Date.now() }, preset)
+    : JSON.parse(JSON.stringify(DB().posts[id]));
+  const cats = pid => (platform(pid) || {}).categories || [];
+  openModal(`<div class="modal-h"><h2>${isNew ? '新增貼文' : '貼文內容'}</h2><button class="icon-btn" data-act="closeModal" aria-label="關閉">✕</button></div>
+    <div class="modal-b">
+      <label class="f"><span>標題（自己看的）</span><input type="text" id="poTitle" value="${esc(x.title)}" placeholder="例如：雙12 倒數第3天 Reels"></label>
+      <div class="f-row">
+        <label class="f"><span>平台</span><select id="poPlat">${DB().settings.platforms.map(pl => `<option value="${esc(pl.id)}" ${pl.id === x.platform ? 'selected' : ''}>${esc(pl.name)}</option>`).join('')}</select></label>
+        <label class="f"><span>類型</span><input type="text" id="poType" list="poTypes" value="${esc(x.type)}" placeholder="貼文／Reels／限動"><datalist id="poTypes">${cats(x.platform).map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist></label>
+      </div>
+      <div class="f-row">
+        <label class="f"><span>發文日期</span><input type="date" id="poDate" value="${x.date || ''}"></label>
+        <label class="f"><span>時間</span><input type="time" id="poTime" value="${x.time || ''}"></label>
+      </div>
+      <label class="f"><span>文案</span><textarea id="poCap" rows="6" placeholder="貼上要發的文案">${esc(x.caption)}</textarea></label>
+      <div class="f-row">
+        <label class="f"><span>素材連結（Canva、雲端…）</span><input type="url" id="poLink" value="${esc(x.link)}" placeholder="https://"></label>
+        <label class="f"><span>IP（選填）</span><input type="text" id="poIp" list="poIps" value="${esc(x.ip || '')}"><datalist id="poIps">${DB().settings.ips.map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist></label>
+      </div>
+      <div class="f"><span style="font-size:.82rem;font-weight:500;color:var(--muted)">狀態</span>
+        <div class="seg seg-wrap" id="poSt">${POST_ST.map(st => `<button type="button" data-val="${st.id}" aria-pressed="${x.status === st.id}">${st.name}</button>`).join('')}</div></div>
+      <label class="f" id="poRejBox" hidden><span>老闆的修改意見（會記錄下來）</span><textarea id="poRej" rows="2" placeholder="例如：開頭再抓眼一點"></textarea></label>
+      ${(x.revisions || []).length ? `<div class="sub-h"><span>審核紀錄（退回 ${x.revisions.length} 次）</span></div><div class="timeline">${x.revisions.slice().reverse().map((r, i) => `<div class="tl-item"><div class="d">第 ${x.revisions.length - i} 次・${md(r.date)}（${wd(r.date)}）</div><p>${esc(r.note)}</p></div>`).join('')}</div>` : ''}
+    </div>
+    <div class="modal-f">${isNew ? '' : '<button class="btn danger" id="poDel">刪除</button><button class="btn" id="poDup" type="button">複製一則</button>'}<div class="r"><button class="btn" data-act="closeModal">取消</button><button class="btn primary" id="poSave">儲存</button></div></div>`);
+  const prev = x.status;
+  $$('#poSt button').forEach(b => b.onclick = () => { $$('#poSt button').forEach(y => y.setAttribute('aria-pressed', y === b)); $('#poRejBox').hidden = !(b.dataset.val === 'rejected' && prev !== 'rejected'); if (!$('#poRejBox').hidden) $('#poRej').focus(); });
+  $('#poPlat').onchange = () => { $('#poTypes').innerHTML = cats($('#poPlat').value).map(c => `<option value="${esc(c)}"></option>`).join(''); };
+  if (isNew) $('#poTitle').focus();
+  const del = $('#poDel');
+  if (del) del.onclick = () => { if (!arm(del, '確定刪除？')) return; closeModal(); Store.remove('posts', x.id); toast('已刪除貼文'); };
+  const dup = $('#poDup');
+  if (dup) dup.onclick = () => { closeModal(); openPost(null, { platform: x.platform, type: x.type, title: x.title + '（複製）', caption: x.caption, link: x.link, ip: x.ip, date: x.date, time: x.time }); };
+  $('#poSave').onclick = () => {
+    const title = $('#poTitle').value.trim(); if (!title) { $('#poTitle').focus(); toast('請輸入標題'); return; }
+    const st = ($('#poSt [aria-pressed="true"]') || {}).dataset?.val || 'draft';
+    if (st === 'rejected' && prev !== 'rejected') {
+      const note = $('#poRej').value.trim(); if (!note) { $('#poRej').focus(); toast('請填老闆的修改意見'); return; }
+      x.revisions = (x.revisions || []).concat([{ id: uid(), date: today(), note }]);
+    }
+    Object.assign(x, { title, platform: $('#poPlat').value, type: $('#poType').value.trim(), date: $('#poDate').value || null, time: $('#poTime').value || '', caption: $('#poCap').value, link: $('#poLink').value.trim(), ip: $('#poIp').value.trim(), status: st, updatedAt: Date.now() });
+    if (st === 'published' && prev !== 'published') x.publishedAt = new Date().toISOString();
+    closeModal(); Store.upsert('posts', x); toast(isNew ? '已新增貼文' : '已儲存');
+  };
+}
+
+/* ================= 數據（社群 KPI、電商業績） ================= */
+const MET_SOCIAL = [['followers', '粉絲數'], ['reach', '觸及／觀看'], ['engagement', '互動數']];
+const MET_SHOP = [['revenue', '營業額'], ['orders', '訂單數']];
+function metPlats() {
+  const s0 = DB().settings;
+  if (!s0.metricPlats) {
+    const has = id => s0.platforms.some(p => p.id === id);
+    s0.metricPlats = { social: ['ig', 'threads'].filter(has), shop: ['shopee', 'web'].filter(has) };
+  }
+  return s0.metricPlats;
+}
+const metOf = (ym, pid) => ((DB().metrics || {})[ym] || {})[pid] || {};
+const pct = (a, b) => (b ? `${a - b >= 0 ? '+' : ''}${Math.round((a - b) / b * 100)}%` : '');
+const diffTxt = (a, b, isMoney) => { if (a == null || a === '' || b == null || b === '') return ''; const d = Number(a) - Number(b); return `${d >= 0 ? '+' : '−'}${isMoney ? money(Math.abs(d)).replace('NT$ ', 'NT$') : Math.abs(d).toLocaleString('zh-TW')}${b ? `，${pct(Number(a), Number(b))}` : ''}`; };
+const postsIn = (pid, ms, me) => allPosts().filter(x => x.platform === pid && x.status === 'published' && inRange(x.date, ms, me)).length;
+function viewMetrics() {
+  const T = today();
+  if (!UI.repMonth) UI.repMonth = T.slice(0, 7);
+  const ym = UI.repMonth, pm = addMonths(ym, -1), [y, m] = ym.split('-').map(Number);
+  const ms = `${ym}-01`, me = lastDayOfMonth(ym);
+  const mp = metPlats();
+  const table = (kind, fields) => {
+    const ids = mp[kind].filter(id => platform(id));
+    if (!ids.length) return `<div class="empty">還沒選平台，點下方「要填哪些平台」勾選。</div>`;
+    return `<div class="met-table"><table><thead><tr><th>平台</th>${fields.map(([, n]) => `<th>${n}</th>`).join('')}${kind === 'social' ? '<th>本月發文</th>' : '<th>客單價</th>'}</tr></thead><tbody>
+      ${ids.map(pid => { const cur = metOf(ym, pid), last = metOf(pm, pid);
+        return `<tr><th>${platChip(pid)}</th>${fields.map(([k]) => `<td><input type="number" min="0" inputmode="numeric" data-metric="${ym}|${pid}|${k}" value="${cur[k] ?? ''}" placeholder="${last[k] != null && last[k] !== '' ? Number(last[k]).toLocaleString('zh-TW') : '—'}"><small>${diffTxt(cur[k], last[k], k === 'revenue')}</small></td>`).join('')}
+          ${kind === 'social' ? `<td class="met-auto">${postsIn(pid, ms, me)} 則</td>` : `<td class="met-auto">${cur.revenue && cur.orders ? money(cur.revenue / cur.orders) : '—'}</td>`}</tr>`; }).join('')}
+    </tbody></table></div>`;
+  };
+  const pick = kind => DB().settings.platforms.map(pl => `<button class="chip small" data-act="metTog" data-id="${esc(pl.id)}" data-val="${kind}" aria-pressed="${mp[kind].includes(pl.id)}">${esc(pl.name)}</button>`).join('');
+  return `<div class="page">
+    <header class="page-h"><h1>回報</h1>${repTabs('data')}</header>
+    <div class="period"><button class="btn small" data-act="repMove" data-val="-1" aria-label="上個月">‹</button><strong>${y} 年 ${m} 月</strong><button class="btn small" data-act="repMove" data-val="1" aria-label="下個月">›</button>
+      <span class="hint" style="margin-left:auto">灰色數字是上個月，填完會自動算出差多少</span></div>
+    <section class="panel"><h2>📈 社群 KPI</h2>${table('social', MET_SOCIAL)}</section>
+    <section class="panel"><h2>🛒 電商業績</h2>${table('shop', MET_SHOP)}</section>
+    <details class="panel"><summary class="hint" style="cursor:pointer">要填哪些平台</summary>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px"><div class="chips"><span class="hint">社群：</span>${pick('social')}</div><div class="chips"><span class="hint">電商：</span>${pick('shop')}</div></div></details>
+    <p class="hint">月總結會自動帶入這裡的數字和本月發文數。</p>
+  </div>`;
+}
+function metricsReport(ym) {
+  const pm = addMonths(ym, -1), ms = `${ym}-01`, me = lastDayOfMonth(ym), mp = metPlats(), L = [];
+  const has = o => Object.values(o).some(v => v !== '' && v != null);
+  const soc = mp.social.filter(id => platform(id) && (has(metOf(ym, id)) || postsIn(id, ms, me)));
+  if (soc.length) {
+    L.push('📈 社群數據');
+    soc.forEach(id => { const c = metOf(ym, id), l = metOf(pm, id), parts = [];
+      MET_SOCIAL.forEach(([k, n]) => { if (c[k] !== '' && c[k] != null) parts.push(`${n.split('／')[0]} ${Number(c[k]).toLocaleString('zh-TW')}${l[k] != null && l[k] !== '' ? `（${diffTxt(c[k], l[k])}）` : ''}`); });
+      parts.push(`發文 ${postsIn(id, ms, me)} 則`);
+      L.push(`${platName(id)}：${parts.join('｜')}`); });
+    L.push('');
+  }
+  const shop = mp.shop.filter(id => platform(id) && has(metOf(ym, id)));
+  if (shop.length) {
+    L.push('🛒 電商業績');
+    shop.forEach(id => { const c = metOf(ym, id), l = metOf(pm, id), parts = [];
+      if (c.revenue !== '' && c.revenue != null) parts.push(`營業額 ${money(c.revenue)}${l.revenue != null && l.revenue !== '' ? `（${diffTxt(c.revenue, l.revenue, true)}）` : ''}`);
+      if (c.orders !== '' && c.orders != null) parts.push(`訂單 ${Number(c.orders).toLocaleString('zh-TW')}${l.orders != null && l.orders !== '' ? `（${diffTxt(c.orders, l.orders)}）` : ''}`);
+      if (c.revenue && c.orders) parts.push(`客單價 ${money(c.revenue / c.orders)}`);
+      L.push(`${platName(id)}：${parts.join('｜')}`); });
+    L.push('');
+  }
+  return L;
+}
+const repTabs = active => `<div class="tabs" role="tablist">${[['week', '週報'], ['month', '月總結'], ['pay', '收款'], ['data', '數據']].map(([v, n]) => `<button role="tab" aria-selected="${active === v}" data-act="repTab" data-val="${v}">${n}</button>`).join('')}</div>`;
+
 /* ================= 日曆 ================= */
 function calendarEvents() {
   const map = {};
@@ -928,6 +1143,7 @@ function calendarEvents() {
     add(p.dueDate, { kind: 'proj', p, plat: p.platform, text: '截止・' + p.name, label: '截止日', done });
     add(p.launchDate, { kind: 'proj', p, plat: p.platform, text: '上傳・' + p.name, label: '上傳日', done });
   });
+  allPosts().forEach(x => add(x.date, { kind: 'post', x, plat: x.platform, text: `📣${x.time ? ' ' + x.time : ''} ${x.title}`, done: x.status === 'published' }));
   return map;
 }
 function viewCalendar() {
@@ -949,7 +1165,7 @@ function viewCalendar() {
       <span class="dn">${parseD(d).getDate()}</span>${shown}${list.length > 3 ? `<span class="more">還有 ${list.length - 3} 項</span>` : ''}<span class="dots">${dots}</span></button>`);
   }
   const sel = evs[UI.calSel] || [];
-  const selRows = sel.map(e => e.kind === 'task' ? taskRow(e.t, T) : projRow(e.p, T, e.label)).join('');
+  const selRows = sel.map(e => e.kind === 'task' ? taskRow(e.t, T) : e.kind === 'post' ? postRow(e.x) : projRow(e.p, T, e.label)).join('');
   const legend = DB().settings.platforms.map(p => `<span class="plat" style="--pc:${esc(p.color)}">${esc(p.name)}</span>`).join('') + `<span class="plat" style="--pc:#8a8f9c">其他任務</span>`;
   return `<div class="page wide">
     <header class="page-h"><h1>日曆</h1>
@@ -1021,6 +1237,14 @@ function genWeekly(ws) {
   L.push(...(next.length ? next.map(x => x.s) : ['（下週尚無排定項目，可在這裡補充）']), '');
 
   const doing = projects.filter(p => ACTIVE.includes(p.status)).length;
+  { const pw = allPosts().filter(x => x.status === 'published' && inRange(x.date, ws, we));
+    const nx = allPosts().filter(x => x.status !== 'published' && inRange(x.date, nws, nwe)).sort(postSort);
+    if (pw.length || nx.length) {
+      const by = {}; pw.forEach(x => { by[x.platform] = (by[x.platform] || 0) + 1; });
+      L.push(`📣 社群發文：本週已發 ${pw.length} 則${pw.length ? `（${Object.entries(by).map(([k, v]) => `${platName(k)} ${v}`).join('、')}）` : ''}`);
+      nx.forEach(x => L.push(`・下週 ${md(x.date)}${x.time ? ' ' + x.time : ''}【${platName(x.platform)}】${x.title}（${postStName(x.status)}）`));
+      L.push('');
+    } }
   const opsTxt = opsProgressText('all');
   if (opsTxt) L.push('🎬 操盤進度', opsTxt, '');
   L.push(`📊 本週數據：完成 ${doneP.length + doneT.length}｜進行中專案 ${doing}｜退件 ${revN}｜修改 ${editN}｜逾期 ${lateItems.length}`);
@@ -1103,6 +1327,9 @@ function genMonthly(ym) {
     });
     L.push('');
   }
+  { const pp = allPosts().filter(x => x.status === 'published' && inRange(x.date, ms, me));
+    if (pp.length) { const by = {}; pp.forEach(x => { by[x.platform] = (by[x.platform] || 0) + 1; }); L.push(`📣 本月發文：${pp.length} 則（${Object.entries(by).map(([k, v]) => `${platName(k)} ${v}`).join('、')}）`, ''); } }
+  L.push(...metricsReport(ym));
   { const pays = allPays();
     const pm = pays.filter(x => x.status === 'paid' && inRange(x.paidDate, ms, me));
     const pb = pays.filter(x => x.status === 'billed');
@@ -1144,7 +1371,7 @@ function viewPays() {
   const [y, m] = UI.repMonth.split('-').map(Number);
   return `<div class="page">
     <header class="page-h"><h1>回報</h1>
-      <div class="tabs" role="tablist"><button role="tab" aria-selected="false" data-act="repTab" data-val="week">週報</button><button role="tab" aria-selected="false" data-act="repTab" data-val="month">月總結</button><button role="tab" aria-selected="true" data-act="repTab" data-val="pay">收款</button></div></header>
+      ${repTabs('pay')}</header>
     <div class="pay-sum">
       <div class="pay-card warn"><span>待入帳（已請款）</span><b>${money(sum(billed))}</b><small>${billed.length} 筆${late.length ? `，<b class="late-txt">${late.length} 筆超過 ${payDays()} 天</b>` : ''}</small></div>
       <div class="pay-card"><span>還沒請款</span><b>${money(sum(todo))}</b><small>${todo.length} 筆</small></div>
@@ -1169,13 +1396,14 @@ function viewReport() {
   if (!UI.repWeek) UI.repWeek = weekStart(T);
   if (!UI.repMonth) UI.repMonth = T.slice(0, 7);
   if (UI.repTab === 'pay') return viewPays();
+  if (UI.repTab === 'data') return viewMetrics();
   const isWeek = UI.repTab === 'week';
   const label = isWeek ? `${md(UI.repWeek)}（一）– ${md(addDays(UI.repWeek, 6))}（日）${UI.repWeek === weekStart(T) ? '　本週' : ''}`
     : `${UI.repMonth.replace('-', ' 年 ')} 月${UI.repMonth === T.slice(0, 7) ? '　本月' : ''}`;
   const text = isWeek ? genWeekly(UI.repWeek) : genMonthly(UI.repMonth);
   return `<div class="page">
     <header class="page-h"><h1>回報</h1>
-      <div class="tabs" role="tablist"><button role="tab" aria-selected="${isWeek}" data-act="repTab" data-val="week">週報</button><button role="tab" aria-selected="${!isWeek}" data-act="repTab" data-val="month">月總結</button><button role="tab" aria-selected="false" data-act="repTab" data-val="pay">收款</button></div></header>
+      ${repTabs(isWeek ? 'week' : 'month')}</header>
     <div class="period"><button class="btn small" data-act="repMove" data-val="-1" aria-label="上一期">‹</button><strong>${label}</strong><button class="btn small" data-act="repMove" data-val="1" aria-label="下一期">›</button></div>
     <textarea id="reportText" class="report" spellcheck="false" aria-label="回報內容">${esc(text)}</textarea>
     <div class="actions"><button class="btn" data-act="repRegen">重新產生</button><button class="btn primary" data-act="repCopy">一鍵複製</button></div>
@@ -1831,6 +2059,21 @@ const ACTIONS = {
   calMove: el => { UI.calMonth = addMonths(UI.calMonth, Number(el.dataset.val)); render(); },
   calToday: () => { UI.calMonth = today().slice(0, 7); UI.calSel = today(); render(); },
   repTab: el => { UI.repTab = el.dataset.val; render(); },
+  revIp: el => { UI.revIp = el.dataset.val; render(); },
+  revGo: el => { const p = DB().projects[el.dataset.id]; if (p) changeStatus(p, el.dataset.val); },
+  revBack: el => { const p = DB().projects[el.dataset.id]; if (!p) return; const ed = editsOf(p), last = ed[ed.length - 1]; changeStatus(p, last && last.by === 'ip' ? 'review_ip' : 'review_op'); },
+  newPost: el => openPost(null, el && el.dataset.val ? { date: el.dataset.val } : {}),
+  editPost: el => openPost(el.dataset.id),
+  postPublish: el => { const x = DB().posts[el.dataset.id]; if (!x) return; x.status = 'published'; x.publishedAt = new Date().toISOString(); x.updatedAt = Date.now(); Store.upsert('posts', x); toast(`「${x.title}」已發布`); },
+  socFilter: el => { UI.socFilter = el.dataset.val; render(); },
+  socMove: el => { UI.socWeek = addDays(UI.socWeek || weekStart(today()), 7 * Number(el.dataset.val)); render(); },
+  socToday: () => { UI.socWeek = weekStart(today()); render(); },
+  postCopyReview: () => {
+    const list = allPosts().filter(x => x.status === 'review').sort(postSort);
+    if (!list.length) { toast('目前沒有待審的貼文'); return; }
+    copyText(`📣 待審貼文（${list.length} 則），請幫忙確認\n\n` + list.map((x, i) => `${i + 1}. ${x.date ? `${md(x.date)}（${wd(x.date)}）${x.time ? ' ' + x.time : ''}` : '日期未定'}【${platName(x.platform)}${x.type ? '・' + x.type : ''}】${x.title}${x.caption ? `\n${x.caption.trim()}` : ''}${x.link ? `\n素材：${x.link}` : ''}`).join('\n\n'));
+  },
+  metTog: el => { const mp = metPlats(), k = el.dataset.val, id = el.dataset.id; mp[k] = mp[k].includes(id) ? mp[k].filter(x => x !== id) : mp[k].concat([id]); Store.saveSettings(); },
   payFilter: el => { UI.payFilter = el.dataset.val; render(); },
   newPay: () => openPay(null, { ip: UI.payIp && UI.payIp !== 'all' ? UI.payIp : '', payer: UI.payPayer && UI.payPayer !== 'all' ? UI.payPayer : '' }),
   editPay: el => openPay(el.dataset.id),
@@ -1989,6 +2232,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'ipName') { renameIp(UI.ipSel, t.value.trim()); return; }
+  if (t.dataset && t.dataset.metric) { const [ym, pid, k] = t.dataset.metric.split('|'); const d = DB(); d.metrics[ym] = d.metrics[ym] || {}; d.metrics[ym][pid] = d.metrics[ym][pid] || {}; d.metrics[ym][pid][k] = t.value === '' ? '' : Math.max(0, Number(t.value)); Store.saveSettings(); return; }
   if (t.dataset && t.dataset.pay === 'status') { const x = DB().payments[t.dataset.id]; if (!x) return; setPayStatus(x, t.value); Store.upsert('payments', x); if (openProject.refreshPays) openProject.refreshPays(); toast(`已改成「${payStName(t.value)}」`); return; }
   if (t.id === 'payIp') { UI.payIp = t.value; render(); return; }
   if (t.id === 'payPayer') { UI.payPayer = t.value; render(); return; }
@@ -2052,14 +2296,16 @@ document.addEventListener('submit', e => {
 
 /* ================= 路由與繪製 ================= */
 const ROUTE_META = {
-  today: ['每日工作', '今日任務', 'Daily · Today'],
-  calendar: ['每日工作', '日曆', 'Daily · Calendar'],
-  board: ['專案', '專案看板', 'Projects · Board'],
-  ips: ['專案', 'IP 需求', 'Projects · IP'],
-  report: ['報表', '回報', 'Reports'],
+  today: ['工作中心', '今日任務', 'Workspace · Today'],
+  calendar: ['工作中心', '工作日曆', 'Workspace · Calendar'],
+  board: ['內容製作', '專案看板', 'Production · Board'],
+  review: ['內容製作', '審片台', 'Production · Review'],
+  social: ['內容製作', '社群排程', 'Production · Social'],
+  ips: ['內容製作', 'IP 需求', 'Production · IP'],
+  report: ['業績與報告', '回報', 'Reports'],
   prefs: ['系統', '設定', 'Settings'],
-};
-const ROUTES = { today: viewToday, board: viewBoard, calendar: viewCalendar, report: viewReport, ips: viewIps, prefs: viewPrefs };
+}
+const ROUTES = { today: viewToday, board: viewBoard, calendar: viewCalendar, review: viewReview, social: viewSocial, report: viewReport, ips: viewIps, prefs: viewPrefs };
 let lastRoute = null;
 function render() {
   const r = (location.hash || '#today').slice(1);
@@ -2083,6 +2329,7 @@ function render() {
   $$('.nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + route ? 'page' : 'false'));
   const n = overdueCount(), badge = $('#navLate');
   if (badge) { badge.textContent = n; badge.hidden = !n; }
+  { const rb = $('#navReview'), rn = reviewCount(); if (rb) { rb.textContent = rn; rb.hidden = !rn; } }
   if (route === 'board') { const w = $('#boardWrap'); if (keepScroll) w.scrollLeft = boardScroll; $('#board').addEventListener('pointerdown', onBoardPointerDown); }
   if (route === 'ips') $$('textarea[data-ipf], textarea[data-ipq]').forEach(autoGrow);
   if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);

@@ -37,7 +37,7 @@ function projKey(p) {
   return p.dueDate || p.launchDate || null;
 }
 
-function morningMessage(tasks, projects, pays, payDays) {
+function morningMessage(tasks, projects, pays, payDays, posts) {
   const open = tasks.filter(t => !t.done);
   const late = [...open.filter(t => t.due && t.due < T).map(t => ({ d: t.due, n: t.title })),
     ...projects.map(p => ({ d: projKey(p), n: p.name })).filter(x => x.d && x.d < T)].sort((a, b) => a.d.localeCompare(b.d));
@@ -56,6 +56,8 @@ function morningMessage(tasks, projects, pays, payDays) {
   const urgent = late[0] ? `${late[0].n}（已逾期）` : (due.sort((a, b) => ({ high: 0, mid: 1, low: 2 }[a.pri] ?? 1) - ({ high: 0, mid: 1, low: 2 }[b.pri] ?? 1))[0] || {}).n;
   if (urgent) lines.push(`最急：${urgent}`);
   const latePay = (pays || []).filter(x => x.status === 'billed' && x.billedDate && (new Date(T) - new Date(x.billedDate)) / 864e5 >= payDays);
+  const todayPosts = (posts || []).filter(x => x.date === T && x.status !== 'published');
+  if (todayPosts.length) lines.push(`📣 今天要發 ${todayPosts.length} 則貼文`);
   if (latePay.length) lines.push(`💰 ${latePay.length} 筆請款超過 ${payDays} 天還沒入帳`);
   if (tomorrow.length) lines.push(`明天：${tomorrow.slice(0, 3).join('、')}${tomorrow.length > 3 ? ` 等 ${tomorrow.length} 項` : ''}`);
   return { title: '☀️ 今日任務', body: lines.join('\n'), link: SITE + '#today' };
@@ -85,7 +87,8 @@ for (const user of users) {
   const projects = (await user.collection('projects').get()).docs.map(d => d.data());
   const pays = (await user.collection('payments').get()).docs.map(d => d.data());
   const payDays = Number(metaState.settings && metaState.settings.payDays) || 30;
-  const msg = KIND === 'weekly' ? weeklyMessage(tasks, projects) : morningMessage(tasks, projects, pays, payDays);
+  const posts = (await user.collection('posts').get()).docs.map(d => d.data());
+  const msg = KIND === 'weekly' ? weeklyMessage(tasks, projects) : morningMessage(tasks, projects, pays, payDays, posts);
 
   const tokens = pushDocs.map(d => d.data().token);
   const res = await admin.messaging().sendEachForMulticast({
