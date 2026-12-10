@@ -646,7 +646,7 @@ function viewToday() {
     ${!tasks.length && !projects.length ? '<div class="banner soft"><span>👋 歡迎！在上面輸入第一個任務，或到「看板」新增專案。</span></div>' : ''}
     ${lateRows.length ? sec('late', '🔴 逾期', lateRows, '') : ''}
     ${sec('today', '📅 今天到期', todayRows, '今天沒有到期的事')}
-    ${sec('star', '⭐ 今天要做', starT.map(t => taskRow(t, T)), '點任務右邊的星號，就會放到這裡')}
+    ${sec('starred', '⭐ 今天要做', starT.map(t => taskRow(t, T)), '點任務右邊的星號，就會放到這裡')}
     ${sec('', parseD(T).getDay() === 0 ? '下週' : '本週稍後', weekRows, '本週沒有其他到期項目')}
     <details class="sec" ${backlog.length && backlog.length <= 3 ? '' : ''}><summary><div class="sec-h">📥 待排程（沒有日期）<span class="n">${backlog.length}</span></div></summary>
       <div class="list" style="margin-top:6px">${backlog.length ? backlog.map(t => taskRow(t, T, { quickDue: true })).join('') : '<div class="empty">沒有待排程的任務</div>'}</div></details>
@@ -2051,6 +2051,14 @@ document.addEventListener('submit', e => {
 });
 
 /* ================= 路由與繪製 ================= */
+const ROUTE_META = {
+  today: ['每日工作', '今日任務', 'Daily · Today'],
+  calendar: ['每日工作', '日曆', 'Daily · Calendar'],
+  board: ['專案', '專案看板', 'Projects · Board'],
+  ips: ['專案', 'IP 需求', 'Projects · IP'],
+  report: ['報表', '回報', 'Reports'],
+  prefs: ['系統', '設定', 'Settings'],
+};
 const ROUTES = { today: viewToday, board: viewBoard, calendar: viewCalendar, report: viewReport, ips: viewIps, prefs: viewPrefs };
 let lastRoute = null;
 function render() {
@@ -2062,6 +2070,16 @@ function render() {
   const y = window.scrollY;
   const focusedId = document.activeElement && document.activeElement.id;
   main.innerHTML = ROUTES[route]();
+  { // 頁首：麵包屑＋英文小標（像管理後台的樣式）
+    const meta = ROUTE_META[route], h1 = $('.page-h h1', main), page = $('.page', main);
+    if (meta && h1 && page) {
+      const crumb = document.createElement('div'); crumb.className = 'crumbs';
+      crumb.innerHTML = `<span>專案管理</span><span class="sep">/</span><span>${meta[0]}</span><span class="sep">/</span><b>${meta[1]}</b>`;
+      page.insertBefore(crumb, page.firstChild);
+      const eb = document.createElement('div'); eb.className = 'eyebrow'; eb.textContent = meta[2];
+      h1.parentNode.insertBefore(eb, h1);
+    }
+  }
   $$('.nav a').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + route ? 'page' : 'false'));
   const n = overdueCount(), badge = $('#navLate');
   if (badge) { badge.textContent = n; badge.hidden = !n; }
@@ -2087,7 +2105,8 @@ function enhanceDates(root) {
     const btn = document.createElement('button');
     btn.type = 'button'; btn.className = 'date-clear'; btn.textContent = '✕'; btn.setAttribute('aria-label', '清除日期'); btn.title = '清除日期';
     wrap.appendChild(btn);
-    const sync = () => { btn.hidden = !inp.value; };
+    const sync = () => { btn.hidden = !inp.value || inp.hidden; wrap.hidden = inp.hidden; };
+    new MutationObserver(sync).observe(inp, { attributes: true, attributeFilter: ['hidden'] });
     inp.addEventListener('input', sync); inp.addEventListener('change', sync); sync();
     btn.addEventListener('click', e => {
       e.preventDefault(); e.stopPropagation();
