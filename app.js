@@ -120,6 +120,7 @@ const Store = {
     this.data.payments = this.data.payments || {};
     this.data.posts = this.data.posts || {};
     this.data.metrics = this.data.metrics || {};
+    this.data.plans = this.data.plans || {};
     this.data.meta = this.data.meta || {};
     if (!this.data.meta.addedEdit) {
       if (!this.data.settings.platforms.some(p => p.id === 'edit' || p.name === '剪輯')) this.data.settings.platforms.push(defaultPlatforms().find(p => p.id === 'edit'));
@@ -199,7 +200,7 @@ const DB = () => Store.data;
 
 let UI = { boardPlat: 'all', boardCat: 'all', boardIp: 'all', calMonth: null, calSel: null, repTab: 'week', repWeek: null, repMonth: null };
 try { Object.assign(UI, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch (e) { /* 忽略 */ }
-const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ boardPlat: UI.boardPlat, boardCat: UI.boardCat, boardIp: UI.boardIp, ipSel: UI.ipSel, ipTab: UI.ipTab, hideDoneBatches: UI.hideDoneBatches })); } catch (e) { /* 忽略 */ } };
+const saveUI = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ boardPlat: UI.boardPlat, boardCat: UI.boardCat, boardIp: UI.boardIp, ipSel: UI.ipSel, ipTab: UI.ipTab, hideDoneBatches: UI.hideDoneBatches, calTab: UI.calTab })); } catch (e) { /* 忽略 */ } };
 
 /* ================= 雲端同步（Firebase） =================
    資料放在 users/{uid}/ 底下：tasks/{id}、projects/{id}、meta/state（設定、IP 需求）。
@@ -229,7 +230,7 @@ function currentDocs() {
   Object.values(d.payments || {}).forEach(t => { m['payments/' + t.id] = t; });
   Object.values(d.posts || {}).forEach(t => { m['posts/' + t.id] = t; });
   Object.values(d.projects).forEach(p => { m['projects/' + p.id] = p; });
-  m['meta/state'] = { version: d.version || 1, settings: d.settings, ipProfiles: d.ipProfiles || {}, meta: d.meta || {}, metrics: d.metrics || {} };
+  m['meta/state'] = { version: d.version || 1, settings: d.settings, ipProfiles: d.ipProfiles || {}, meta: d.meta || {}, metrics: d.metrics || {}, plans: d.plans || {} };
   return m;
 }
 function scheduleSync() { if (!Sync.ready) return; clearTimeout(Sync.timer); Sync.timer = setTimeout(pushDiff, 400); }
@@ -273,6 +274,7 @@ function applyMeta(doc) {
   Store.data.ipProfiles = v.ipProfiles || {};
   Store.data.meta = v.meta || {};
   Store.data.metrics = v.metrics || {};
+  Store.data.plans = v.plans || {};
   Sync.synced['meta/state'] = JSON.stringify(currentDocs()['meta/state']);
 }
 /* 有人正在打字或在回報頁修改文字時，先不要重畫畫面，免得內容被洗掉 */
@@ -1146,7 +1148,79 @@ function calendarEvents() {
   allPosts().forEach(x => add(x.date, { kind: 'post', x, plat: x.platform, text: `📣${x.time ? ' ' + x.time : ''} ${x.title}`, done: x.status === 'published' }));
   return map;
 }
+/* ================= 年度規劃 ================= */
+const YEAR_EVENTS = {
+  1: '元旦、尾牙、年貨節', 2: '春節、情人節 2/14、228 連假', 3: '婦女節 3/8、白色情人節 3/14', 4: '兒童節 4/4、清明連假',
+  5: '勞動節 5/1、母親節、520', 6: '618 年中慶、端午節', 7: '暑假開始、七夕', 8: '父親節 8/8、暑假',
+  9: '中秋節、開學季、99 購物節', 10: '國慶 10/10、萬聖節', 11: '雙11、黑色星期五', 12: '雙12、聖誕節、跨年',
+};
+function planPlats() {
+  const s0 = DB().settings;
+  if (!Array.isArray(s0.planPlats)) s0.planPlats = ['ig', 'threads', 'shopee', 'web', 'brand'].filter(id => s0.platforms.some(p => p.id === id));
+  return s0.planPlats.filter(id => platform(id));
+}
+const planOfMonth = (y, m) => ((DB().plans || {})[y] || {})[m] || {};
+function monthStats(y, m) {
+  const ym = `${y}-${pad(m)}`, ms = `${ym}-01`, me = lastDayOfMonth(ym);
+  const ps = allProjects().filter(p => inRange(p.launchDate, ms, me));
+  return { proj: ps.length, done: ps.filter(p => p.status === 'done').length,
+    posts: allPosts().filter(x => inRange(x.date, ms, me)).length,
+    shoots: allProjects().filter(p => inRange(p.shootDate, ms, me)).length };
+}
+function viewYear() {
+  const T = today(), cy = Number(T.slice(0, 4)), cm = Number(T.slice(5, 7));
+  if (!UI.planYear) UI.planYear = cm >= 11 ? cy + 1 : cy;
+  const y = UI.planYear, pls = planPlats();
+  const cards = [];
+  for (let m = 1; m <= 12; m++) {
+    const p = planOfMonth(y, m), st = monthStats(y, m), isNow = y === cy && m === cm, past = y < cy || (y === cy && m < cm);
+    const k = `${y}|${m}`;
+    cards.push(`<section class="ym-card ${isNow ? 'is-now' : ''} ${past ? 'is-past' : ''}" id="ym-${m}">
+      <div class="ym-h"><b>${m} 月</b>${isNow ? '<span class="badge info">這個月</span>' : ''}
+        <span class="ym-stat">${st.proj ? `專案 ${st.proj}${st.done ? `（完成 ${st.done}）` : ''}` : ''}${st.posts ? `・貼文 ${st.posts}` : ''}${st.shoots ? `・拍攝 ${st.shoots}` : ''}</span>
+        <button class="icon-btn" data-act="planGoMonth" data-val="${y}-${pad(m)}" title="在月曆上查看" aria-label="在月曆上查看 ${m} 月">↗</button></div>
+      <label class="ym-f"><span>🎯 檔期／節日</span><input type="text" data-plan="${k}|events" value="${esc(p.events ?? YEAR_EVENTS[m])}" placeholder="${esc(YEAR_EVENTS[m])}"></label>
+      <label class="ym-f"><span>💡 本月主題／目標</span><textarea rows="2" data-plan="${k}|theme" placeholder="例如：母親節企劃、IG 粉絲衝到 1.5 萬">${esc(p.theme || '')}</textarea></label>
+      ${pls.length ? `<div class="ym-plats">${pls.map(pid => `<label class="ym-plat"><span style="--pc:${esc(platColor(pid))}" class="plat">${esc(platName(pid))}</span><input type="text" data-plan="${k}|plat.${pid}" value="${esc((p.plat || {})[pid] || '')}" placeholder="重點…"></label>`).join('')}</div>` : ''}
+    </section>`);
+  }
+  const pick = DB().settings.platforms.map(pl => `<button class="chip small" data-act="planTogPlat" data-id="${esc(pl.id)}" aria-pressed="${pls.includes(pl.id)}">${esc(pl.name)}</button>`).join('');
+  return `<div class="page wide">
+    <header class="page-h"><div><h1>日曆</h1><p class="sub">一整年的月份規劃，打完字會自動儲存</p></div>${calTabs('year')}</header>
+    <div class="period"><button class="btn small" data-act="planYear" data-val="-1" aria-label="前一年">‹</button><strong>${y} 年</strong><button class="btn small" data-act="planYear" data-val="1" aria-label="下一年">›</button>
+      ${y !== cy ? `<button class="btn small" data-act="planYearNow">今年</button>` : ''}
+      <span style="margin-left:auto;display:flex;gap:6px"><button class="btn small" data-act="yearCopy">複製整年規劃</button></span></div>
+    <div class="ym-grid">${cards.join('')}</div>
+    <details class="panel"><summary class="hint" style="cursor:pointer">要規劃哪些平台</summary><div class="chips" style="margin-top:8px">${pick}</div></details>
+    <p class="hint">檔期是預先帶入的常見節日，可以直接改。月總結的「下月重點」會自動帶入下個月的主題。</p>
+  </div>`;
+}
+const calTabs = active => `<div class="tabs" role="tablist"><button role="tab" aria-selected="${active === 'month'}" data-act="calTab" data-val="month">月曆</button><button role="tab" aria-selected="${active === 'year'}" data-act="calTab" data-val="year">年度規劃</button></div>`;
+function yearPlanText(y) {
+  const pls = planPlats(), L = [`🗓 ${y} 年度規劃`];
+  for (let m = 1; m <= 12; m++) {
+    const p = planOfMonth(y, m), lines = [];
+    const ev = p.events ?? YEAR_EVENTS[m];
+    if (ev) lines.push(`　檔期：${ev}`);
+    if (p.theme && p.theme.trim()) lines.push(`　主題：${p.theme.trim().split('\n').join('\n　　　')}`);
+    pls.forEach(pid => { const v = ((p.plat || {})[pid] || '').trim(); if (v) lines.push(`　${platName(pid)}：${v}`); });
+    L.push('', `■ ${m} 月`, ...lines);
+  }
+  return L.join('\n');
+}
+let planSaveTimer;
+document.addEventListener('input', e => {
+  const t = e.target; if (!t.dataset || !t.dataset.plan) return;
+  const [y, m, key] = t.dataset.plan.split('|'), d = DB();
+  d.plans[y] = d.plans[y] || {}; d.plans[y][m] = d.plans[y][m] || {};
+  const p = d.plans[y][m];
+  if (key.indexOf('plat.') === 0) { p.plat = p.plat || {}; p.plat[key.slice(5)] = t.value; } else p[key] = t.value;
+  if (t.tagName === 'TEXTAREA') autoGrow(t);
+  clearTimeout(planSaveTimer); planSaveTimer = setTimeout(() => Store.save(), 500);
+});
+
 function viewCalendar() {
+  if (UI.calTab === 'year') return viewYear();
   const T = today();
   if (!UI.calMonth) UI.calMonth = T.slice(0, 7);
   if (!UI.calSel) UI.calSel = T;
@@ -1168,7 +1242,7 @@ function viewCalendar() {
   const selRows = sel.map(e => e.kind === 'task' ? taskRow(e.t, T) : e.kind === 'post' ? postRow(e.x) : projRow(e.p, T, e.label)).join('');
   const legend = DB().settings.platforms.map(p => `<span class="plat" style="--pc:${esc(p.color)}">${esc(p.name)}</span>`).join('') + `<span class="plat" style="--pc:#8a8f9c">其他任務</span>`;
   return `<div class="page wide">
-    <header class="page-h"><h1>日曆</h1>
+    <header class="page-h"><h1>日曆</h1>${calTabs('month')}
       <div class="cal-h"><button class="btn small" data-act="calMove" data-val="-1" aria-label="上個月">‹</button><h2>${y} 年 ${m} 月</h2><button class="btn small" data-act="calMove" data-val="1" aria-label="下個月">›</button><button class="btn small" data-act="calToday">今天</button></div></header>
     <div class="legend">${legend}</div>
     <div class="cal">${'一二三四五六日'.split('').map(c => `<div class="dow">${c}</div>`).join('')}${cells.join('')}</div>
@@ -1339,7 +1413,11 @@ function genMonthly(ym) {
   const nm = addMonths(ym, 1), nms = `${nm}-01`, nme = lastDayOfMonth(nm);
   L.push('🗓 下月重點');
   const nx = projects.filter(p => p.status !== 'done' && inRange(p.launchDate, nms, nme)).sort((a, b) => a.launchDate.localeCompare(b.launchDate));
-  L.push(...(nx.length ? nx.map(p => `・${tagP(p)}${p.name}｜${md(p.launchDate)} 上傳`) : ['（請補充下月重點）']));
+  { const [ny, nmo] = nm.split('-').map(Number), pl = planOfMonth(ny, nmo);
+    { const ev = pl.events ?? YEAR_EVENTS[nmo]; if (ev) L.push(`檔期：${ev}`); }
+    if (pl.theme && pl.theme.trim()) L.push(`主題：${pl.theme.trim()}`);
+    planPlats().forEach(pid => { const v = ((pl.plat || {})[pid] || '').trim(); if (v) L.push(`・${platName(pid)}：${v}`); }); }
+  L.push(...(nx.length ? nx.map(p => `・${tagP(p)}${p.name}｜${md(p.launchDate)} 上傳`) : (L[L.length - 1] === '🗓 下月重點' ? ['（請補充下月重點）'] : [])));
   return L.join('\n');
 }
 
@@ -2057,6 +2135,12 @@ const ACTIONS = {
   topicCopy: el => { const txt = topicListText(UI.ipSel, el.dataset.val); if (!txt) { toast(`沒有「${topicStName(el.dataset.val)}」的選題，也沒有勾選任何選題`); return; } copyText(txt); },
   pickDay: el => { UI.calSel = el.dataset.val; render(); },
   calMove: el => { UI.calMonth = addMonths(UI.calMonth, Number(el.dataset.val)); render(); },
+  calTab: el => { UI.calTab = el.dataset.val; saveUI(); render(); if (UI.calTab === 'year') { const n = document.querySelector('.ym-card.is-now'); if (n) n.scrollIntoView({ block: 'center' }); } },
+  planYear: el => { UI.planYear += Number(el.dataset.val); render(); },
+  planYearNow: () => { UI.planYear = Number(today().slice(0, 4)); render(); },
+  planGoMonth: el => { UI.calTab = 'month'; saveUI(); UI.calMonth = el.dataset.val; UI.calSel = `${el.dataset.val}-01`; render(); window.scrollTo(0, 0); },
+  yearCopy: () => copyText(yearPlanText(UI.planYear)),
+  planTogPlat: el => { const s0 = DB().settings, cur = planPlats(), id = el.dataset.id; s0.planPlats = cur.includes(id) ? cur.filter(x => x !== id) : cur.concat([id]); Store.saveSettings(); },
   calToday: () => { UI.calMonth = today().slice(0, 7); UI.calSel = today(); render(); },
   repTab: el => { UI.repTab = el.dataset.val; render(); },
   revIp: el => { UI.revIp = el.dataset.val; render(); },
@@ -2332,6 +2416,7 @@ function render() {
   { const rb = $('#navReview'), rn = reviewCount(); if (rb) { rb.textContent = rn; rb.hidden = !rn; } }
   if (route === 'board') { const w = $('#boardWrap'); if (keepScroll) w.scrollLeft = boardScroll; $('#board').addEventListener('pointerdown', onBoardPointerDown); }
   if (route === 'ips') $$('textarea[data-ipf], textarea[data-ipq]').forEach(autoGrow);
+  if (route === 'calendar') $$('textarea[data-plan]').forEach(autoGrow);
   if (keepScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
   if (keepScroll && focusedId === 'quickInput' && $('#quickInput')) $('#quickInput').focus();
   lastRoute = route;

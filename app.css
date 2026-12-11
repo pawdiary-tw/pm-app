@@ -493,3 +493,22 @@ details.sec[open] > summary .sec-h::after{transform:rotate(90deg)}
 .met-table small{display:block;font-size:.72rem;color:var(--muted);margin-top:2px;font-family:var(--mono)}
 .met-auto{font-family:var(--mono);color:var(--muted);white-space:nowrap}
 @media (max-width:760px){.nav a{font-size:.62rem}.nav svg{width:20px;height:20px}}
+
+/* ---------- 年度規劃 ---------- */
+.ym-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:1100px){.ym-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.ym-grid{grid-template-columns:1fr}}
+.ym-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.ym-card.is-now{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.ym-card.is-past{opacity:.72}
+.ym-h{display:flex;align-items:center;gap:8px}
+.ym-h b{font-family:var(--serif);font-size:1.25rem}
+.ym-stat{font-size:.75rem;color:var(--muted);margin-left:auto;text-align:right}
+.ym-h .icon-btn{font-size:.85rem}
+.ym-f{display:flex;flex-direction:column;gap:3px;font-size:.76rem;color:var(--muted)}
+.ym-f input,.ym-f textarea{font-size:.88rem;padding:6px 8px;color:var(--ink)}
+.ym-f textarea{min-height:52px;overflow:hidden;resize:none}
+.ym-plats{display:flex;flex-direction:column;gap:4px;border-top:1px dashed var(--line);padding-top:8px}
+.ym-plat{display:grid;grid-template-columns:72px 1fr;align-items:center;gap:6px}
+.ym-plat input{font-size:.84rem;padding:4px 8px}
+.page-h .tabs{margin-left:auto}
